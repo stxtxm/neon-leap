@@ -26,6 +26,8 @@ var ducked := false
 
 
 func _ready() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
 	for key in PATHS:
 		if ResourceLoader.exists(PATHS[key]):
 			streams[key] = load(PATHS[key])
@@ -67,6 +69,17 @@ func play_sfx(key: String, pitch: float = 1.0, volume_db: float = -4.0) -> void:
 	player.pitch_scale = clampf(pitch, 0.5, 2.0)
 	player.volume_db = volume_db
 	player.play()
+
+
+func stop_all() -> void:
+	for player in players:
+		player.stop()
+	if music != null:
+		music.stop()
+
+
+func _exit_tree() -> void:
+	stop_all()
 
 
 func set_muted(value: bool) -> void:
