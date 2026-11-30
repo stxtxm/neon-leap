@@ -1,6 +1,6 @@
 # Neon Leap
 
-Runner-jumper 3D néon en portrait, fait avec Godot 4.7 pour Android.
+Runner de surf 3D au couchant en portrait, fait avec Godot 4.7 pour Android.
 
 ## Jouer
 

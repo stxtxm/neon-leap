@@ -1,6 +1,6 @@
 extends Node3D
-## Nova — le coureur. Mesh procédural, animation de course, saut/double saut,
-## glissade, hitbox et traînée de ruban néon.
+## Surfeur de Neon Leap : planche corail, combinaison, pose de carve,
+## saut/double saut, accroupissement, chute et sillage d'écume.
 
 signal jumped(kind: int)
 signal landed(force: float, dive: bool)
@@ -45,6 +45,8 @@ var aura: MeshInstance3D
 var aura_material: ShaderMaterial
 var shadow: MeshInstance3D
 var light: OmniLight3D
+var spray: CPUParticles3D
+var spray_material: ShaderMaterial
 var trail_node: MeshInstance3D
 var trail_mesh: ImmediateMesh
 var trail_material: StandardMaterial3D
@@ -52,7 +54,11 @@ var trail_points: Array[Dictionary] = []
 
 var accent := Palette.CYAN
 var suit_mat: StandardMaterial3D
+var skin_mat: StandardMaterial3D
+var hair_mat: StandardMaterial3D
 var dark_mat: StandardMaterial3D
+var board_mat: StandardMaterial3D
+var deck_mat: StandardMaterial3D
 var accent_mat: StandardMaterial3D
 var glow_mat: StandardMaterial3D
 var visor_mat: StandardMaterial3D
@@ -71,6 +77,7 @@ func _ready() -> void:
 	_build_aura()
 	_build_shadow()
 	_build_light()
+	_build_spray()
 	_apply_accent(accent)
 
 
@@ -78,92 +85,137 @@ func _build_body() -> void:
 	visual = Node3D.new()
 	add_child(visual)
 
+	# ------------------------------------------------------------ la planche
+
+	suit_mat = Palette.standard(Color("#0b3540"), Color("#0f5d66"), 0.12, 0.3, 0.34)
+	skin_mat = Palette.standard(Color("#d89a6c"), Color("#ffb37a"), 0.05, 0.0, 0.7)
+	hair_mat = Palette.standard(Color("#2a1a16"), Color("#5a2a1e"), 0.02, 0.0, 0.8)
+	dark_mat = Palette.standard(Color("#07191f"), Color("#0a2a33"), 0.06, 0.55, 0.3)
+	board_mat = Palette.standard(Color("#ff7a59"), Color("#ff5a4a"), 0.35, 0.15, 0.35)
+	deck_mat = Palette.standard(Color("#ffe3c2"), Color("#ffd9a0"), 0.25, 0.0, 0.6)
+	accent_mat = Palette.neon(accent, 2.6)
+	glow_mat = Palette.standard(accent, accent, 4.2, 0.1, 0.2)
+	visor_mat = Palette.standard(Color("#061018"), Color("#5ffbf1"), 0.6, 0.85, 0.08)
+
+	var board := Node3D.new()
+	board.name = "Board"
+	board.position = Vector3(0, 0.10, 0)
+	visual.add_child(board)
+
+	var deck := _mesh(CapsuleMesh.new(), board_mat, board)
+	(deck.mesh as CapsuleMesh).radius = 0.3
+	(deck.mesh as CapsuleMesh).height = 2.0
+	(deck.mesh as CapsuleMesh).radial_segments = 16
+	(deck.mesh as CapsuleMesh).rings = 6
+	deck.rotation.x = PI * 0.5
+	deck.scale = Vector3(1.0, 1.0, 0.16)
+
+	var wax := _mesh(BoxMesh.new(), deck_mat, board)
+	(wax.mesh as BoxMesh).size = Vector3(0.1, 0.012, 1.55)
+	wax.position = Vector3(0, 0.055, -0.04)
+	wax.rotation.x = 0.0
+
+	var nose := _mesh(BoxMesh.new(), accent_mat, board)
+	(nose.mesh as BoxMesh).size = Vector3(0.16, 0.014, 0.26)
+	nose.position = Vector3(0, 0.058, -0.78)
+	nose.rotation.x = -0.04
+
+	for side in [-1.0, 1.0]:
+		var rail := _mesh(BoxMesh.new(), accent_mat, board)
+		(rail.mesh as BoxMesh).size = Vector3(0.035, 0.026, 1.74)
+		rail.position = Vector3(0.275 * side, 0.015, 0.02)
+		rail.rotation.x = 0.0
+
+	var pad := _mesh(BoxMesh.new(), dark_mat, board)
+	(pad.mesh as BoxMesh).size = Vector3(0.21, 0.016, 0.32)
+	pad.position = Vector3(0, 0.06, 0.64)
+
+	var fin := _mesh(BoxMesh.new(), dark_mat, board)
+	(fin.mesh as BoxMesh).size = Vector3(0.035, 0.2, 0.26)
+	fin.position = Vector3(0.0, -0.1, 0.68)
+	fin.rotation.x = -0.14
+
+	# ------------------------------------------------------------ le surfeur
+
 	pivot = Node3D.new()
 	pivot.position = Vector3(0, 0.72, 0)
 	visual.add_child(pivot)
 
-	suit_mat = Palette.standard(Color("#eef2ff"), Color("#7fe9ff"), 0.18, 0.45, 0.26)
-	dark_mat = Palette.standard(Color("#191833"), Color("#4a3dff"), 0.08, 0.7, 0.28)
-	accent_mat = Palette.neon(accent, 2.8)
-	glow_mat = Palette.standard(accent, accent, 4.5, 0.1, 0.2)
-	visor_mat = Palette.standard(Color("#07060f"), Color("#000000"), 0.0, 0.85, 0.1)
-
 	var torso := _mesh(CapsuleMesh.new(), suit_mat, pivot)
-	(torso.mesh as CapsuleMesh).radius = 0.23
-	(torso.mesh as CapsuleMesh).height = 0.64
+	(torso.mesh as CapsuleMesh).radius = 0.2
+	(torso.mesh as CapsuleMesh).height = 0.58
 	torso.position = Vector3(0, 0.02, 0)
 
-	var chest := _mesh(BoxMesh.new(), dark_mat, pivot)
-	(chest.mesh as BoxMesh).size = Vector3(0.34, 0.22, 0.24)
-	chest.position = Vector3(0, 0.14, -0.04)
+	var chest := _mesh(BoxMesh.new(), suit_mat, pivot)
+	(chest.mesh as BoxMesh).size = Vector3(0.3, 0.2, 0.12)
+	chest.position = Vector3(0, 0.1, -0.14)
 
-	var core := _mesh(SphereMesh.new(), glow_mat, pivot)
-	(core.mesh as SphereMesh).radius = 0.075
-	(core.mesh as SphereMesh).height = 0.15
-	(core.mesh as SphereMesh).radial_segments = 8
-	(core.mesh as SphereMesh).rings = 4
-	core.position = Vector3(0, 0.14, -0.19)
-	_add_halo(pivot, Vector3(0, 0.14, -0.2), 0.55, accent, 0.8)
-
-	var head := _mesh(SphereMesh.new(), suit_mat, pivot)
-	(head.mesh as SphereMesh).radius = 0.205
-	(head.mesh as SphereMesh).height = 0.41
-	(head.mesh as SphereMesh).radial_segments = 12
-	(head.mesh as SphereMesh).rings = 6
-	head.position = Vector3(0, 0.47, 0)
-
-	var fin := _mesh(BoxMesh.new(), accent_mat, pivot)
-	(fin.mesh as BoxMesh).size = Vector3(0.055, 0.17, 0.24)
-	fin.position = Vector3(0, 0.64, 0.02)
-	fin.rotation.x = -0.15
-
-	var visor := _mesh(BoxMesh.new(), visor_mat, pivot)
-	(visor.mesh as BoxMesh).size = Vector3(0.3, 0.115, 0.12)
-	visor.position = Vector3(0, 0.49, -0.15)
-	visor.rotation.x = 0.06
-
-	var eye := _mesh(BoxMesh.new(), glow_mat, pivot)
-	(eye.mesh as BoxMesh).size = Vector3(0.26, 0.038, 0.02)
-	eye.position = Vector3(0, 0.49, -0.215)
+	var zip := _mesh(BoxMesh.new(), dark_mat, pivot)
+	(zip.mesh as BoxMesh).size = Vector3(0.025, 0.3, 0.02)
+	zip.position = Vector3(0, 0.08, -0.205)
 
 	for side in [-1.0, 1.0]:
-		var ear := _mesh(CylinderMesh.new(), accent_mat, pivot)
-		var ear_mesh := ear.mesh as CylinderMesh
-		ear_mesh.top_radius = 0.0
-		ear_mesh.bottom_radius = 0.065
-		ear_mesh.height = 0.24
-		ear_mesh.radial_segments = 4
-		ear.position = Vector3(0.13 * side, 0.67, 0.01)
-		ear.rotation.z = -0.32 * side
-		ear.rotation.y = PI * 0.25
+		var shoulder := _mesh(BoxMesh.new(), accent_mat, pivot)
+		(shoulder.mesh as BoxMesh).size = Vector3(0.11, 0.042, 0.17)
+		shoulder.position = Vector3(0.16 * side, 0.235, 0)
 
-		var pad := _mesh(SphereMesh.new(), accent_mat, pivot)
-		(pad.mesh as SphereMesh).radius = 0.095
-		(pad.mesh as SphereMesh).height = 0.19
-		(pad.mesh as SphereMesh).radial_segments = 8
-		(pad.mesh as SphereMesh).rings = 4
-		pad.position = Vector3(0.275 * side, 0.2, 0)
-		pad.scale = Vector3(1.0, 0.75, 0.9)
+	var back := _mesh(BoxMesh.new(), glow_mat, pivot)
+	(back.mesh as BoxMesh).size = Vector3(0.09, 0.09, 0.03)
+	back.position = Vector3(0, 0.12, 0.2)
+	back.rotation.x = 0.12
 
-	var collar := _mesh(TorusMesh.new(), dark_mat, pivot)
-	(collar.mesh as TorusMesh).inner_radius = 0.16
-	(collar.mesh as TorusMesh).outer_radius = 0.23
-	(collar.mesh as TorusMesh).rings = 12
-	(collar.mesh as TorusMesh).ring_segments = 6
-	collar.position = Vector3(0, 0.27, 0.02)
-	collar.scale = Vector3(1.0, 1.0, 0.75)
+	var neck := _mesh(CylinderMesh.new(), skin_mat, pivot)
+	(neck.mesh as CylinderMesh).top_radius = 0.07
+	(neck.mesh as CylinderMesh).bottom_radius = 0.08
+	(neck.mesh as CylinderMesh).height = 0.12
+	neck.position = Vector3(0, 0.34, 0)
+
+	var head := _mesh(SphereMesh.new(), skin_mat, pivot)
+	(head.mesh as SphereMesh).radius = 0.17
+	(head.mesh as SphereMesh).height = 0.34
+	(head.mesh as SphereMesh).radial_segments = 12
+	(head.mesh as SphereMesh).rings = 6
+	head.position = Vector3(0, 0.46, 0)
+
+	var hair := _mesh(SphereMesh.new(), hair_mat, pivot)
+	(hair.mesh as SphereMesh).radius = 0.176
+	(hair.mesh as SphereMesh).height = 0.35
+	(hair.mesh as SphereMesh).radial_segments = 12
+	(hair.mesh as SphereMesh).rings = 6
+	hair.position = Vector3(0, 0.5, 0.02)
+	hair.scale = Vector3(1.02, 0.78, 1.02)
+
+	var quiff := _mesh(BoxMesh.new(), hair_mat, pivot)
+	(quiff.mesh as BoxMesh).size = Vector3(0.13, 0.1, 0.16)
+	quiff.position = Vector3(0.02, 0.62, -0.05)
+	quiff.rotation.z = -0.2
+
+	var visor := _mesh(BoxMesh.new(), visor_mat, pivot)
+	(visor.mesh as BoxMesh).size = Vector3(0.25, 0.055, 0.035)
+	visor.position = Vector3(0, 0.46, -0.16)
+
+	var eye_glow := _mesh(BoxMesh.new(), glow_mat, pivot)
+	(eye_glow.mesh as BoxMesh).size = Vector3(0.21, 0.014, 0.012)
+	eye_glow.position = Vector3(0, 0.46, -0.18)
+	_add_halo(pivot, Vector3(0, 0.46, -0.19), 0.42, accent, 0.45)
 
 	for side in [-1.0, 1.0]:
 		var arm := Node3D.new()
-		arm.position = Vector3(0.29 * side, 0.22, 0)
+		arm.position = Vector3(0.27 * side, 0.19, 0)
 		pivot.add_child(arm)
-		var limb := _mesh(CapsuleMesh.new(), dark_mat, arm)
+		var limb := _mesh(CapsuleMesh.new(), suit_mat, arm)
 		(limb.mesh as CapsuleMesh).radius = 0.058
 		(limb.mesh as CapsuleMesh).height = 0.36
 		limb.position = Vector3(0, -0.16, 0)
-		var band := _mesh(BoxMesh.new(), accent_mat, arm)
-		(band.mesh as BoxMesh).size = Vector3(0.12, 0.045, 0.12)
-		band.position = Vector3(0, -0.3, 0)
+		var cuff := _mesh(BoxMesh.new(), accent_mat, arm)
+		(cuff.mesh as BoxMesh).size = Vector3(0.12, 0.04, 0.12)
+		cuff.position = Vector3(0, -0.3, 0)
+		var hand := _mesh(SphereMesh.new(), skin_mat, arm)
+		(hand.mesh as SphereMesh).radius = 0.06
+		(hand.mesh as SphereMesh).height = 0.12
+		(hand.mesh as SphereMesh).radial_segments = 8
+		(hand.mesh as SphereMesh).rings = 4
+		hand.position = Vector3(0, -0.36, 0)
 		if side < 0.0:
 			arm_left = arm
 		else:
@@ -171,27 +223,22 @@ func _build_body() -> void:
 
 	for side in [-1.0, 1.0]:
 		var leg := Node3D.new()
-		leg.position = Vector3(0.115 * side, -0.24, 0)
+		leg.position = Vector3(0.13 * side, -0.2, -0.16 if side < 0.0 else 0.16)
 		pivot.add_child(leg)
 		var limb := _mesh(CapsuleMesh.new(), suit_mat, leg)
 		(limb.mesh as CapsuleMesh).radius = 0.072
 		(limb.mesh as CapsuleMesh).height = 0.38
 		limb.position = Vector3(0, -0.17, 0)
-		var foot := _mesh(BoxMesh.new(), dark_mat, leg)
-		(foot.mesh as BoxMesh).size = Vector3(0.14, 0.09, 0.26)
-		foot.position = Vector3(0, -0.35, -0.05)
-		var knee := _mesh(BoxMesh.new(), accent_mat, leg)
-		(knee.mesh as BoxMesh).size = Vector3(0.115, 0.04, 0.1)
-		knee.position = Vector3(0, -0.14, -0.06)
+		var ankle := _mesh(BoxMesh.new(), accent_mat, leg)
+		(ankle.mesh as BoxMesh).size = Vector3(0.12, 0.035, 0.13)
+		ankle.position = Vector3(0, -0.31, 0)
+		var foot := _mesh(BoxMesh.new(), skin_mat, leg)
+		(foot.mesh as BoxMesh).size = Vector3(0.14, 0.08, 0.25)
+		foot.position = Vector3(0, -0.355, -0.04)
 		if side < 0.0:
 			leg_left = leg
 		else:
 			leg_right = leg
-
-	var back_crystal := _mesh(BoxMesh.new(), glow_mat, pivot)
-	(back_crystal.mesh as BoxMesh).size = Vector3(0.1, 0.22, 0.06)
-	back_crystal.position = Vector3(0, 0.12, 0.22)
-	back_crystal.rotation.x = 0.4
 
 
 func _mesh(mesh: Mesh, material: Material, parent: Node3D) -> MeshInstance3D:
@@ -219,24 +266,24 @@ func _add_halo(parent: Node3D, at: Vector3, size: float, color: Color,
 
 func _build_aura() -> void:
 	var quad := QuadMesh.new()
-	quad.size = Vector2(1.9, 1.9)
+	quad.size = Vector2(1.4, 1.4)
 	aura = MeshInstance3D.new()
 	aura.mesh = quad
 	aura_material = ShaderMaterial.new()
 	aura_material.shader = Palette.GLOW_SHADER
 	aura_material.set_shader_parameter("tint", accent)
-	aura_material.set_shader_parameter("strength", 0.22)
+	aura_material.set_shader_parameter("strength", 0.16)
 	aura_material.set_shader_parameter("power", 2.6)
 	aura.material_override = aura_material
 	aura.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	aura.extra_cull_margin = 3.0
-	aura.position = Vector3(0, 0.75, 0.05)
+	aura.position = Vector3(0, 0.62, 0.05)
 	add_child(aura)
 
 
 func _build_shadow() -> void:
 	var quad := QuadMesh.new()
-	quad.size = Vector2(1.65, 1.65)
+	quad.size = Vector2(1.5, 1.5)
 	shadow = MeshInstance3D.new()
 	shadow.mesh = quad
 	var mat := ShaderMaterial.new()
@@ -251,12 +298,42 @@ func _build_shadow() -> void:
 func _build_light() -> void:
 	light = OmniLight3D.new()
 	light.light_color = accent
-	light.light_energy = 1.6
-	light.omni_range = 7.0
+	light.light_energy = 1.3
+	light.omni_range = 5.5
 	light.omni_attenuation = 1.4
 	light.shadow_enabled = false
-	light.position = Vector3(0, 1.1, 0.15)
+	light.position = Vector3(0, 1.0, 0.1)
 	add_child(light)
+
+
+func _build_spray() -> void:
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.1, 0.1)
+	spray_material = ShaderMaterial.new()
+	spray_material.shader = Palette.GLOW_SHADER
+	spray_material.set_shader_parameter("tint", Palette.FOAM)
+	spray_material.set_shader_parameter("strength", 0.45)
+	spray_material.set_shader_parameter("power", 2.4)
+	spray = CPUParticles3D.new()
+	spray.amount = 28
+	spray.lifetime = 0.55
+	spray.preprocess = 0.3
+	spray.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	spray.emission_box_extents = Vector3(0.34, 0.04, 0.16)
+	spray.direction = Vector3(0, 0.85, 0.7)
+	spray.spread = 42.0
+	spray.gravity = Vector3(0, -6.0, 0)
+	spray.initial_velocity_min = 1.2
+	spray.initial_velocity_max = 2.6
+	spray.scale_amount_min = 0.35
+	spray.scale_amount_max = 0.85
+	spray.color = Palette.FOAM
+	spray.mesh = quad
+	spray.material_override = spray_material
+	spray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	spray.position = Vector3(0, 0.24, 0.72)
+	spray.emitting = false
+	add_child(spray)
 
 
 func _build_trail() -> void:
@@ -282,11 +359,13 @@ func _apply_accent(color: Color) -> void:
 		return
 	accent_mat.albedo_color = color
 	accent_mat.emission = color
-	accent_mat.emission_energy_multiplier = 2.8
+	accent_mat.emission_energy_multiplier = 2.6
 	glow_mat.albedo_color = color
 	glow_mat.emission = color
 	light.light_color = color
 	aura_material.set_shader_parameter("tint", color)
+	if spray_material != null:
+		spray_material.set_shader_parameter("tint", color.lerp(Palette.FOAM, 0.55))
 
 
 func set_accent(color: Color) -> void:
@@ -295,9 +374,9 @@ func set_accent(color: Color) -> void:
 
 func set_rush(active: bool) -> void:
 	rush = active
-	aura_material.set_shader_parameter("strength", 0.5 if active else 0.22)
+	aura_material.set_shader_parameter("strength", 0.42 if active else 0.16)
 	aura_material.set_shader_parameter("tint", Palette.GOLD if active else accent)
-	light.light_energy = 2.5 if active else 1.6
+	light.light_energy = 2.2 if active else 1.3
 	trail_rush = active
 
 
@@ -337,6 +416,8 @@ func reset() -> void:
 		leg_right.rotation = Vector3.ZERO
 		arm_left.rotation = Vector3.ZERO
 		arm_right.rotation = Vector3.ZERO
+	if spray != null:
+		spray.emitting = false
 	if trail_mesh != null:
 		trail_mesh.clear_surfaces()
 	trail_points.clear()
@@ -448,7 +529,7 @@ func tick(delta: float, has_ground: bool, speed: float) -> void:
 				jump_buffer = 0.0
 				request_jump()
 		elif y <= 0.0 and not has_ground:
-			# Dans le vide : on continue de tomber.
+			# Au-dessus du récif : on continue de tomber.
 			grounded = false
 
 	x = move_toward(x, LANES[lane], LANE_SPEED * delta)
@@ -471,6 +552,7 @@ func tick(delta: float, has_ground: bool, speed: float) -> void:
 	_update_trail(delta)
 	shadow.scale = Vector3.ONE * clampf(1.0 - y * 0.16, 0.4, 1.0)
 	shadow.position = Vector3(0, 0.02 - y, 0)
+	spray.emitting = alive and grounded and speed > 2.0
 
 
 func _animate(delta: float, speed: float) -> void:
@@ -483,56 +565,74 @@ func _animate(delta: float, speed: float) -> void:
 	else:
 		visual.rotation.y = lerp(visual.rotation.y, 0.0, minf(1.0, delta * 14.0))
 
-	var swing := sin(run_phase)
+	var sway := sin(run_phase * 0.8) * clampf(speed * 0.012, 0.0, 0.28)
 	if sliding:
-		leg_left.rotation.x = lerp(leg_left.rotation.x, 1.0, delta * 16.0)
-		leg_right.rotation.x = lerp(leg_right.rotation.x, 0.8, delta * 16.0)
-		arm_left.rotation.x = lerp(arm_left.rotation.x, -0.7, delta * 14.0)
-		arm_right.rotation.x = lerp(arm_right.rotation.x, -0.7, delta * 14.0)
-		pivot.rotation.x = lerp(pivot.rotation.x, -0.55, delta * 14.0)
+		leg_left.rotation.x = lerp(leg_left.rotation.x, 0.9, delta * 16.0)
+		leg_right.rotation.x = lerp(leg_right.rotation.x, 0.55, delta * 16.0)
+		leg_left.rotation.z = lerp(leg_left.rotation.z, -0.18, delta * 12.0)
+		leg_right.rotation.z = lerp(leg_right.rotation.z, 0.18, delta * 12.0)
+		arm_left.rotation.x = lerp(arm_left.rotation.x, 1.15, delta * 14.0)
+		arm_right.rotation.x = lerp(arm_right.rotation.x, 1.15, delta * 14.0)
+		arm_left.rotation.z = lerp(arm_left.rotation.z, -0.2, delta * 12.0)
+		arm_right.rotation.z = lerp(arm_right.rotation.z, 0.2, delta * 12.0)
+		pivot.rotation.x = lerp(pivot.rotation.x, -0.5, delta * 14.0)
+		visual.rotation.x = lerp(visual.rotation.x, -0.5, delta * 10.0)
 	elif not grounded:
-		var tuck := 0.5 if vy > 0.0 else 0.2
-		leg_left.rotation.x = lerp(leg_left.rotation.x, -0.75 - tuck, delta * 9.0)
-		leg_right.rotation.x = lerp(leg_right.rotation.x, 0.55 + tuck, delta * 9.0)
-		arm_left.rotation.x = lerp(arm_left.rotation.x, -1.5, delta * 9.0)
-		arm_right.rotation.x = lerp(arm_right.rotation.x, -1.5, delta * 9.0)
-		pivot.rotation.x = lerp(pivot.rotation.x, -0.28, delta * 8.0)
+		var tuck := 0.45 if vy > 0.0 else 0.2
+		leg_left.rotation.x = lerp(leg_left.rotation.x, 0.35 + tuck, delta * 9.0)
+		leg_right.rotation.x = lerp(leg_right.rotation.x, -0.25 - tuck, delta * 9.0)
+		leg_left.rotation.z = lerp(leg_left.rotation.z, -0.1, delta * 9.0)
+		leg_right.rotation.z = lerp(leg_right.rotation.z, 0.1, delta * 9.0)
+		arm_left.rotation.x = lerp(arm_left.rotation.x, -0.55, delta * 9.0)
+		arm_right.rotation.x = lerp(arm_right.rotation.x, -0.55, delta * 9.0)
+		arm_left.rotation.z = lerp(arm_left.rotation.z, -0.9, delta * 9.0)
+		arm_right.rotation.z = lerp(arm_right.rotation.z, 0.9, delta * 9.0)
+		pivot.rotation.x = lerp(pivot.rotation.x, -0.16, delta * 8.0)
 		pivot.rotation.z = lerp(pivot.rotation.z, -tilt * 0.4, delta * 10.0)
+		visual.rotation.x = lerp(visual.rotation.x, clampf(-vy * 0.012, -0.22, 0.22), delta * 7.0)
 	elif speed > 1.0:
-		leg_left.rotation.x = swing * 0.85
-		leg_right.rotation.x = -swing * 0.85
-		arm_left.rotation.x = -swing * 0.7
-		arm_right.rotation.x = swing * 0.7
-		pivot.rotation.x = lerp(pivot.rotation.x, -0.16, delta * 10.0)
+		leg_left.rotation.x = lerp(leg_left.rotation.x, 0.25 + sway, delta * 9.0)
+		leg_right.rotation.x = lerp(leg_right.rotation.x, -0.2 - sway, delta * 9.0)
+		leg_left.rotation.z = lerp(leg_left.rotation.z, -0.06, delta * 9.0)
+		leg_right.rotation.z = lerp(leg_right.rotation.z, 0.06, delta * 9.0)
+		arm_left.rotation.x = lerp(arm_left.rotation.x, 0.55 - sway, delta * 9.0)
+		arm_right.rotation.x = lerp(arm_right.rotation.x, -0.4 + sway, delta * 9.0)
+		arm_left.rotation.z = lerp(arm_left.rotation.z, -0.55, delta * 9.0)
+		arm_right.rotation.z = lerp(arm_right.rotation.z, 0.5, delta * 9.0)
+		pivot.rotation.x = lerp(pivot.rotation.x, 0.06, delta * 10.0)
 		pivot.rotation.z = lerp(pivot.rotation.z, 0.0, delta * 10.0)
-		pivot.position.y += absf(sin(run_phase * 2.0)) * 0.03
+		pivot.position.y = 0.72 - absf(sin(run_phase * 0.8)) * 0.035
+		visual.rotation.x = lerp(visual.rotation.x, 0.04, delta * 8.0)
 	else:
-		leg_left.rotation.x = lerp(leg_left.rotation.x, 0.0, delta * 8.0)
-		leg_right.rotation.x = lerp(leg_right.rotation.x, 0.0, delta * 8.0)
-		arm_left.rotation.x = lerp(arm_left.rotation.x, 0.0, delta * 8.0)
-		arm_right.rotation.x = lerp(arm_right.rotation.x, 0.0, delta * 8.0)
-		pivot.position.y = 0.72 + sin(idle_phase * 2.2) * 0.018
-		pivot.rotation.x = lerp(pivot.rotation.x, 0.0, delta * 8.0)
+		leg_left.rotation.x = lerp(leg_left.rotation.x, 0.12, delta * 8.0)
+		leg_right.rotation.x = lerp(leg_right.rotation.x, -0.1, delta * 8.0)
+		arm_left.rotation.x = lerp(arm_left.rotation.x, 0.1, delta * 8.0)
+		arm_right.rotation.x = lerp(arm_right.rotation.x, -0.1, delta * 8.0)
+		arm_left.rotation.z = lerp(arm_left.rotation.z, -0.45, delta * 8.0)
+		arm_right.rotation.z = lerp(arm_right.rotation.z, 0.42, delta * 8.0)
+		pivot.position.y = 0.72 + sin(idle_phase * 1.6) * 0.014
+		pivot.rotation.x = lerp(pivot.rotation.x, 0.02, delta * 8.0)
+		visual.rotation.x = lerp(visual.rotation.x, 0.0, delta * 8.0)
 
 
 func _update_trail(delta: float) -> void:
-	if speed_ref > 0.5 and alive:
+	if speed_ref > 0.5 and alive and (grounded or y < 0.5):
 		trail_points.append({
-			"pos": global_position + Vector3(0, 0.82, 0.18),
+			"pos": Vector3(global_position.x, 0.16, global_position.z + 0.55),
 			"age": 0.0,
 		})
-		while trail_points.size() > 20:
+		while trail_points.size() > 22:
 			trail_points.pop_front()
 	_decay_trail(delta)
 
 
 func _decay_trail(delta: float) -> void:
-	var reversed: Array[Dictionary] = []
+	var kept: Array[Dictionary] = []
 	for point in trail_points:
 		point["age"] = float(point["age"]) + delta
-		if float(point["age"]) < 0.34:
-			reversed.append(point)
-	trail_points = reversed
+		if float(point["age"]) < 0.42:
+			kept.append(point)
+	trail_points = kept
 	_rebuild_trail()
 
 
@@ -554,10 +654,10 @@ func _rebuild_trail() -> void:
 		if side.length_squared() < 0.001:
 			side = Vector3.RIGHT
 		var t := float(i) / float(maxi(1, count - 1))
-		var width := (0.16 + 0.22 * (1.0 - t)) * (1.0 - t * 0.35)
-		var alpha := (1.0 - t) * 0.55
-		var base := Palette.GOLD if trail_rush else accent
-		var color := base.lerp(Palette.MAGENTA, t * 0.75)
+		var width := (0.28 + 0.36 * (1.0 - t)) * (1.0 - t * 0.3)
+		var alpha := (1.0 - t) * 0.48
+		var base := Palette.GOLD if trail_rush else Palette.FOAM
+		var color := base.lerp(accent, t * 0.55)
 		color.a = alpha
 		trail_mesh.surface_set_color(color)
 		trail_mesh.surface_add_vertex(pos + side * width)
@@ -568,8 +668,8 @@ func _rebuild_trail() -> void:
 
 func _animate_dead(delta: float) -> void:
 	death_time += delta
-	visual.rotation.x = minf(visual.rotation.x + delta * 5.0, 1.7)
-	visual.rotation.z = sin(death_time * 6.0) * 0.25
+	visual.rotation.x = minf(visual.rotation.x + delta * 4.5, 1.65)
+	visual.rotation.z = sin(death_time * 6.0) * 0.28
 	visual.position.y = maxf(visual.position.y - delta * 1.8, -0.4)
 	visual.scale = visual.scale.lerp(Vector3(0.9, 0.9, 0.9), delta * 2.0)
 
@@ -585,6 +685,8 @@ func die(kind: String = "hit") -> void:
 	aura.visible = false
 	shadow.visible = false
 	light.light_energy = 0.4
+	if spray != null:
+		spray.emitting = false
 	died.emit(kind)
 
 

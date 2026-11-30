@@ -175,12 +175,13 @@ func _build_hud() -> void:
 	coin_box.offset_bottom = 140
 	coin_box.alignment = BoxContainer.ALIGNMENT_END
 
-	var diamond := Polygon2D.new()
-	diamond.polygon = PackedVector2Array([
-		Vector2(7, 0), Vector2(14, 8), Vector2(7, 16), Vector2(0, 8),
+	var shell := Polygon2D.new()
+	shell.polygon = PackedVector2Array([
+		Vector2(9, 0), Vector2(12, 5), Vector2(17, 7), Vector2(15, 13),
+		Vector2(9, 18), Vector2(3, 13), Vector2(1, 7), Vector2(6, 5),
 	])
-	diamond.color = Palette.GOLD
-	coin_box.add_child(diamond)
+	shell.color = Palette.GOLD
+	coin_box.add_child(shell)
 	coin_value = _label("0", 30, Palette.GOLD, BOLD)
 	coin_value.add_theme_constant_override("outline_size", 6)
 	coin_value.add_theme_color_override("font_outline_color", Color(0.02, 0.01, 0.05, 0.85))
@@ -222,7 +223,7 @@ func _build_hud() -> void:
 	var rush_head := HBoxContainer.new()
 	rush_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rush_box.add_child(rush_head)
-	var rush_title := _label("SURGE", 17, Palette.INK, BOLD)
+	var rush_title := _label("SÉRIE", 17, Palette.INK, BOLD)
 	rush_title.add_theme_constant_override("outline_size", 4)
 	rush_title.add_theme_color_override("font_outline_color", Color(0.01, 0.005, 0.03, 0.8))
 	rush_head.add_child(rush_title)
@@ -282,11 +283,11 @@ func _build_title() -> void:
 
 	var dim := ColorRect.new()
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.015, 0.008, 0.04, 0.46)
+	dim.color = Color(0.008, 0.04, 0.06, 0.42)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title_root.add_child(dim)
 
-	var top_label := _label("ARCADE // 2086", 16, Palette.MUTED, SEMI, 6)
+	var top_label := _label("SUNSET // 2026", 16, Palette.MUTED, SEMI, 6)
 	top_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	top_label.add_theme_constant_override("outline_size", 4)
 	top_label.add_theme_color_override("font_outline_color", Color(0.01, 0.005, 0.03, 0.8))
@@ -308,7 +309,7 @@ func _build_title() -> void:
 	column.add_theme_constant_override("separation", 4)
 	center.add_child(column)
 
-	var eyebrow := _label("PULSE RUNNER", 19, Palette.CYAN, BOLD, 9)
+	var eyebrow := _label("SUNSET SURF", 19, Palette.CYAN, BOLD, 9)
 	eyebrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	eyebrow.add_theme_constant_override("outline_size", 6)
 	eyebrow.add_theme_color_override("font_outline_color", Color(0.01, 0.005, 0.03, 0.9))
@@ -326,7 +327,7 @@ func _build_title() -> void:
 	leap_label.add_theme_color_override("font_outline_color", Color(0.16, 0.75, 1.0, 0.62))
 	column.add_child(leap_label)
 
-	var tagline := _label("COURSE  ·  SAUT  ·  SURGE", 22, Palette.MUTED, SEMI, 5)
+	var tagline := _label("GLISSE  ·  CARVE  ·  BARREL", 22, Palette.MUTED, SEMI, 5)
 	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tagline.add_theme_constant_override("outline_size", 4)
 	tagline.add_theme_color_override("font_outline_color", Color(0.01, 0.005, 0.03, 0.85))
@@ -363,7 +364,7 @@ func _build_title() -> void:
 	gap3.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(gap3)
 
-	var play := _button("JOUER", 34, Vector2(420, 88), true)
+	var play := _button("SURFER", 34, Vector2(420, 88), true)
 	play.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	play.pressed.connect(func() -> void: play_pressed.emit())
 	column.add_child(play)
@@ -373,13 +374,13 @@ func _build_title() -> void:
 	gap4.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(gap4)
 
-	var hint1 := _label("TAP · SAUT      DOUBLE TAP · DOUBLE SAUT", 17, Palette.MUTED, SEMI, 2)
+	var hint1 := _label("TAP · SAUT      DOUBLE TAP · AÉRIAL", 17, Palette.MUTED, SEMI, 2)
 	hint1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint1.add_theme_constant_override("outline_size", 4)
 	hint1.add_theme_color_override("font_outline_color", Color(0.01, 0.005, 0.03, 0.85))
 	column.add_child(hint1)
 
-	var hint2 := _label("SWIPE · CHANGER DE VOIE      SWIPE BAS · GLISSER", 16, Palette.DIM, MEDIUM, 1)
+	var hint2 := _label("SWIPE · CHANGER DE TRAJECTOIRE      SWIPE BAS · BARREL", 16, Palette.DIM, MEDIUM, 1)
 	hint2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(hint2)
 
@@ -454,7 +455,7 @@ func _build_pause() -> void:
 
 	var dim := ColorRect.new()
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.01, 0.006, 0.03, 0.66)
+	dim.color = Color(0.006, 0.03, 0.045, 0.66)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pause_root.add_child(dim)
 
@@ -476,7 +477,7 @@ func _build_pause() -> void:
 	eyebrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(eyebrow)
 
-	var title := _label("SOUFFLE UN COUP", 36, Palette.INK, BOLD)
+	var title := _label("RESPIRE", 36, Palette.INK, BOLD)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_constant_override("outline_size", 8)
 	title.add_theme_color_override("font_outline_color", Color(0.02, 0.01, 0.05, 0.9))
@@ -510,7 +511,7 @@ func _build_game_over() -> void:
 
 	var dim := ColorRect.new()
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.012, 0.006, 0.032, 0.68)
+	dim.color = Color(0.006, 0.028, 0.042, 0.7)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	over_root.add_child(dim)
 
@@ -528,11 +529,11 @@ func _build_game_over() -> void:
 	box.add_theme_constant_override("separation", 10)
 	over_panel.add_child(box)
 
-	var eyebrow := _label("FIN DE COURSE", 16, Palette.MAGENTA, BOLD, 8)
+	var eyebrow := _label("FIN DE SESSION", 16, Palette.ORANGE, BOLD, 8)
 	eyebrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(eyebrow)
 
-	var title := _label("COURSE TERMINÉE", 34, Palette.INK, BOLD)
+	var title := _label("SESSION TERMINÉE", 34, Palette.INK, BOLD)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_constant_override("outline_size", 8)
 	title.add_theme_color_override("font_outline_color", Color(0.02, 0.01, 0.05, 0.9))
@@ -558,9 +559,9 @@ func _build_game_over() -> void:
 	box.add_child(stats)
 	var distance_col := _stat(stats, "DISTANCE")
 	over_distance = distance_col
-	var coins_col := _stat(stats, "PIÈCES")
+	var coins_col := _stat(stats, "COQUILLAGES")
 	over_coins = coins_col
-	var combo_col := _stat(stats, "COMBO MAX")
+	var combo_col := _stat(stats, "SÉRIE MAX")
 	over_combo = combo_col
 
 	var best_line := _label("MEILLEUR 0", 17, Palette.MUTED, SEMI, 2)
@@ -573,7 +574,7 @@ func _build_game_over() -> void:
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(spacer)
 
-	var retry := _button("REJOUER", 30, Vector2(0, 76), true)
+	var retry := _button("REPARTIR", 30, Vector2(0, 76), true)
 	retry.pressed.connect(func() -> void: retry_pressed.emit())
 	box.add_child(retry)
 

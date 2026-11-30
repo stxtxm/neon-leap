@@ -1,16 +1,18 @@
 extends RefCounted
 ## Palette et fabriques de matériaux partagées par le monde 3D.
 
-const VOID := Color("#07040f")
-const INK := Color("#f7f2ff")
-const MUTED := Color("#b1a6d4")
-const DIM := Color("#786d99")
-const CYAN := Color("#45f4ff")
-const MAGENTA := Color("#ff49d8")
-const GOLD := Color("#ffd166")
-const ORANGE := Color("#ff8a4c")
-const LILAC := Color("#9b86ff")
-const MINT := Color("#6dffc8")
+const VOID := Color("#03121c")
+const INK := Color("#fff6e8")
+const MUTED := Color("#b8d8dc")
+const DIM := Color("#6f9399")
+const CYAN := Color("#5ffbf1")
+const MAGENTA := Color("#ff6b8a")
+const GOLD := Color("#ffd27a")
+const ORANGE := Color("#ff9a5c")
+const LILAC := Color("#b6a7ff")
+const MINT := Color("#8dffd0")
+const FOAM := Color("#eafcff")
+const DEEP := Color("#042531")
 
 const ACCENTS := [CYAN, MAGENTA, GOLD, MINT]
 

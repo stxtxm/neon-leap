@@ -1,5 +1,5 @@
 extends Node3D
-## Chef d'orchestre de Neon Leap : relie monde, piste, Nova, audio, HUD et
+## Chef d'orchestre de Neon Leap : relie monde, piste, le surfeur, audio, HUD et
 ## sauvegarde, puis gère les états de jeu et les entrées tactiles/clavier.
 
 const World = preload("res://scripts/world.gd")
@@ -19,7 +19,7 @@ const SPEED_PER_METER := 0.018
 const RUSH_SPEED := 1.36
 const RUSH_DURATION := 6.0
 const SECTOR_LENGTH := 420.0
-const START_HINT := "TAP = SAUT · SWIPE = VOIE · BAS = GLISSER"
+const START_HINT := "TAP = SAUT · SWIPE = VOIE · BAS = BARREL"
 const TAP_MAX := 36.0
 const COIN_BASE := 25
 const NEAR_MISS_SCORE := 20
@@ -133,14 +133,14 @@ func _build_camera() -> void:
 
 	camera = Camera3D.new()
 	camera.name = "Camera"
-	camera.fov = 64.0
+	camera.fov = 66.0
 	camera.near = 0.08
 	camera.far = 420.0
 	camera_rig.add_child(camera)
 	camera.current = true
 
-	camera_rig.position = Vector3(0, 4.15, 7.4)
-	camera_rig.look_at(Vector3(0, 1.15, -13.0), Vector3.UP)
+	camera_rig.position = Vector3(0, 3.15, 6.9)
+	camera_rig.look_at(Vector3(0, 1.0, -12.5), Vector3.UP)
 
 
 # ---------------------------------------------------------------- boucle
@@ -215,30 +215,37 @@ func _process_playing(delta: float) -> void:
 
 
 func _update_camera(delta: float) -> void:
-	var base_z := 7.4
-	var base_y := 4.15
-	var target_x: float = runner.x * 0.48
+	var base_z := 6.9
+	var base_y := 3.15
+	var target_x: float = runner.x * 0.52
 
 	if state == State.TITLE:
-		base_z += sin(elapsed * 0.4) * 0.35
+		base_z += sin(elapsed * 0.4) * 0.3
 		base_y += sin(elapsed * 0.63) * 0.1
 		target_x += sin(elapsed * 0.22) * 0.3
+	elif state == State.PLAYING:
+		base_y += sin(elapsed * 1.15) * 0.045 + _speed_intensity() * 0.03
 
 	camera_rig.position.z = -distance + base_z
 	camera_rig.position.x = lerpf(camera_rig.position.x, target_x, minf(1.0, delta * 8.0))
 	camera_rig.position.y = lerpf(camera_rig.position.y, base_y, minf(1.0, delta * 8.0))
 
-	var look_y := 1.15
+	var look_y := 1.0
 	if state == State.PLAYING:
-		look_y += float(runner.y) * 0.22
-	camera_rig.look_at(Vector3(float(runner.x) * 0.35, look_y, -distance - 13.0), Vector3.UP)
+		look_y += float(runner.y) * 0.2
+	camera_rig.look_at(Vector3(float(runner.x) * 0.32, look_y, -distance - 12.5), Vector3.UP)
 
-	var target_fov := 64.0
+	var target_fov := 66.0
 	if state == State.PLAYING:
-		target_fov += _speed_intensity() * 9.0
+		target_fov += _speed_intensity() * 8.0
 		if rush_time > 0.0:
-			target_fov += 5.0
+			target_fov += 4.0
 	camera.fov = lerpf(camera.fov, target_fov, minf(1.0, delta * 2.5))
+
+	var roll := clampf(-float(runner.x) * 0.012, -0.035, 0.035)
+	if state == State.PLAYING:
+		roll += clampf(rush_time / maxf(RUSH_DURATION, 0.001), 0.0, 1.0) * 0.018
+	camera.rotation.z = lerpf(camera.rotation.z, roll, minf(1.0, delta * 3.5))
 
 	var s := shake * shake
 	camera.h_offset = sin(elapsed * 57.0) * s * 0.32
@@ -266,8 +273,8 @@ func start_game() -> void:
 	hud.show_hud()
 	hud.set_hint(START_HINT, 4.5)
 	hud.set_best(best_score)
-	hud.announce("GO", Palette.CYAN)
-	hud.flash(Palette.CYAN, 0.12, 0.35)
+	hud.announce("EN MER", Palette.FOAM)
+	hud.flash(Palette.ORANGE, 0.14, 0.4)
 	audio.duck_music(false)
 
 
@@ -343,7 +350,7 @@ func _on_died(_kind: String) -> void:
 	shake = 1.0
 	_end_rush()
 	hud.set_speed_fx(0.0)
-	hud.flash(Palette.MAGENTA, 0.6, 0.75)
+	hud.flash(Palette.ORANGE, 0.55, 0.75)
 	audio.duck_music(true)
 	audio.play_sfx("hit", 1.0, -2.0)
 
@@ -453,7 +460,7 @@ func _check_coins(step: float) -> void:
 		hud.set_combo(combo)
 		audio.play_sfx("coin", 1.0 + minf(float(combo), 14.0) * 0.022, -6.0)
 		if combo > 1 and combo % 10 == 0:
-			hud.announce("COMBO ×%d" % combo, Palette.GOLD)
+			hud.announce("SÉRIE ×%d" % combo, Palette.GOLD)
 
 
 func _check_collision() -> bool:
@@ -488,7 +495,7 @@ func _update_sector() -> void:
 	sector = next_sector
 	_apply_accent(sector)
 	var color := Palette.accent_for(sector)
-	hud.announce("SECTEUR %02d" % (sector + 1), color)
+	hud.announce("HOULE %02d" % (sector + 1), color)
 	hud.flash(color, 0.16, 0.5)
 
 
@@ -505,7 +512,7 @@ func _start_rush() -> void:
 	rush_charge = 100.0
 	runner.set_rush(true)
 	hud.set_rush(100.0, true)
-	hud.announce("SURGE", Palette.GOLD)
+	hud.announce("SÉRIE", Palette.GOLD)
 	hud.flash(Palette.GOLD, 0.22, 0.5)
 	audio.play_sfx("rush", 1.0, -3.0)
 	shake = maxf(shake, 0.35)

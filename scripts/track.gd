@@ -1,21 +1,19 @@
 extends Node3D
-## Piste infinie : modules de 5 m, trous, cristaux, portiques, pièces et décor.
-## La difficulté monte avec la distance, tout en gardant des fenêtres jouables.
+## Vague infinie : sections d'eau, récifs à sauter, rochers, lèvres de barre,
+## pilotis, méduses et coquillages. La difficulté monte avec la distance.
 
 signal near_miss(world_pos: Vector3)
 
 const Palette = preload("res://scripts/palette.gd")
-const GRID_SHADER = preload("res://shaders/grid.gdshader")
-const RAIL_SHADER = preload("res://shaders/rail.gdshader")
+const WATER_SHADER = preload("res://shaders/water.gdshader")
+const FOAM_SHADER = preload("res://shaders/foam.gdshader")
 
 const L := 5.0
-const W := 8.6
-const HALF_W := 4.3
+const W := 13.0
+const HALF_W := 6.5
 const LANES := [-2.35, 0.0, 2.35]
-const HORIZON := 175.0
-const PRUNE_BEHIND := 32.0
-
-const BOLD_FONT := preload("res://fonts/Rajdhani-Bold.ttf")
+const HORIZON := 190.0
+const PRUNE_BEHIND := 40.0
 
 var rng := RandomNumberGenerator.new()
 var seed_value := -1
@@ -68,7 +66,6 @@ func reset(value: int = -1) -> void:
 	sector = 0
 	accent = Palette.accent_for(0)
 	_apply_accent()
-	# Préchauffe l'horizon pour éviter toute apparition sous les yeux.
 	while next_module * L < HORIZON:
 		_spawn_module(next_module)
 		next_module += 1
@@ -83,14 +80,14 @@ func _process(delta: float) -> void:
 		if not is_instance_valid(node):
 			continue
 		var phase := float(coin["phase"])
-		node.rotation.y = time * 2.4 + phase
-		node.position.y = float(coin["base_y"]) + sin(time * 3.4 + phase) * 0.07
+		node.rotation.y = time * 2.2 + phase
+		node.position.y = float(coin["base_y"]) + sin(time * 3.1 + phase) * 0.08
 	for obstacle in obstacles:
 		if not is_instance_valid(obstacle["node"]):
 			continue
 		if str(obstacle["type"]) == "drone":
 			var base_y := float(obstacle["base_y"])
-			obstacle["node"].position.y = base_y + sin(time * 2.4 + float(obstacle["phase"])) * 0.14
+			obstacle["node"].position.y = base_y + sin(time * 2.2 + float(obstacle["phase"])) * 0.14
 	for item in decor_anim:
 		var node: Node3D = item["node"]
 		if not is_instance_valid(node):
@@ -100,190 +97,194 @@ func _process(delta: float) -> void:
 
 
 func _build_materials() -> void:
-	var floor_mat := Palette.standard(Color("#0d0a23"), Color("#241747"), 0.04, 0.45, 0.3)
-	materials["floor"] = floor_mat
-	materials["floor_dark"] = Palette.standard(Color("#070611"), Color("#120a2b"), 0.03, 0.3, 0.6)
-	materials["rail"] = Palette.neon(accent, 3.6)
-	materials["underglow"] = Palette.standard(Color("#160b2e"), accent, 1.3, 0.1, 0.4)
-	materials["lip"] = Palette.neon(Palette.MAGENTA, 3.2)
-	materials["block"] = Palette.standard(Color("#3b0a3d"), Palette.MAGENTA, 1.9, 0.55, 0.2)
-	materials["block_core"] = Palette.neon(Color("#ffd8f8"), 5.0)
-	materials["block_glow_ring"] = Palette.neon(Palette.MAGENTA, 2.8)
-	materials["gate"] = Palette.standard(Color("#2a1330"), Color("#ff8a4c"), 0.55, 0.65, 0.3)
-	materials["gate_glow"] = Palette.neon(Palette.ORANGE, 3.2)
-	materials["gate_glass"] = Palette.glass(Palette.ORANGE, 0.14)
-	materials["pillar"] = Palette.standard(Color("#200b38"), Color("#3b1a66"), 0.35, 0.6, 0.3)
-	materials["pillar_glow"] = Palette.neon(Palette.MAGENTA, 3.0)
-	materials["drone"] = Palette.standard(Color("#19162e"), Palette.LILAC, 0.4, 0.8, 0.2)
-	materials["drone_glow"] = Palette.neon(Palette.MAGENTA, 3.6)
-	materials["coin"] = Palette.standard(Palette.GOLD, Palette.GOLD, 3.4, 0.7, 0.18)
-	materials["coin_core"] = Palette.neon(Color("#fff4c9"), 5.0)
-	materials["rock"] = Palette.standard(Color("#160f2c"), Color("#241640"), 0.08, 0.25, 0.75)
-	materials["decor_glow"] = Palette.neon(accent, 2.2)
-	materials["arch"] = Palette.standard(Color("#120c25"), Palette.LILAC, 0.25, 0.5, 0.35)
-	materials["arch_glow"] = Palette.neon(accent, 3.0)
+	var water := ShaderMaterial.new()
+	water.shader = WATER_SHADER
+	water.set_shader_parameter("deep_color", Color("#03222e"))
+	water.set_shader_parameter("shallow_color", Color("#0b6570"))
+	water.set_shader_parameter("foam_color", Palette.FOAM)
+	water.set_shader_parameter("sun_color", Color("#ffd9a0"))
+	water.set_shader_parameter("accent_color", accent)
+	water.set_shader_parameter("flow_speed", 0.9)
+	water.set_shader_parameter("foam_amount", 0.34)
+	water.set_shader_parameter("wave_strength", 0.08)
+	water.set_shader_parameter("use_edges", true)
+	materials["water"] = water
 
-	var grid_mat := ShaderMaterial.new()
-	grid_mat.shader = GRID_SHADER
-	grid_mat.set_shader_parameter("line_color", accent)
-	grid_mat.set_shader_parameter("strength", 0.5)
-	grid_mat.set_shader_parameter("use_lanes", true)
-	grid_mat.set_shader_parameter("rows", 4.0)
-	grid_mat.set_shader_parameter("scroll_speed", 0.32)
-	materials["grid"] = grid_mat
+	materials["water_deep"] = Palette.standard(Color("#031a24"), Color("#06323c"), 0.06, 0.1, 0.75)
+	materials["reef"] = Palette.standard(Color("#06151c"), Color("#0a2a33"), 0.04, 0.0, 0.9)
+	materials["rock"] = Palette.standard(Color("#102830"), Color("#0b3a44"), 0.16, 0.15, 0.7)
+	materials["rock_wet"] = Palette.standard(Color("#0a1c24"), Color("#0f4650"), 0.24, 0.1, 0.5)
+	materials["foam_static"] = Palette.neon(Palette.FOAM, 1.8)
+	materials["wood"] = Palette.standard(Color("#3b2a24"), Color("#5a3a2c"), 0.08, 0.0, 0.8)
+	materials["rope"] = Palette.standard(Color("#c8a97a"), Color("#c8a97a"), 0.08, 0.0, 0.9)
+	materials["buoy"] = Palette.standard(Palette.MAGENTA, Palette.MAGENTA, 0.7, 0.05, 0.4)
+	materials["buoy_band"] = Palette.standard(Palette.INK, Palette.INK, 0.15, 0.0, 0.5)
+	materials["curtain"] = Palette.glass(Palette.CYAN.lerp(Palette.FOAM, 0.45), 0.24)
+	materials["curtain_foam"] = Palette.neon(Palette.FOAM, 3.0)
+	materials["jelly"] = Palette.glass(Palette.MINT.lerp(Palette.CYAN, 0.5), 0.32)
+	materials["jelly_glow"] = Palette.neon(Palette.CYAN, 2.4)
+	materials["shell"] = Palette.standard(Color("#ffe9c4"), Palette.GOLD, 1.4, 0.15, 0.25)
+	materials["shell_core"] = Palette.neon(Color("#fff6d8"), 4.0)
+	materials["palm"] = Palette.standard(Color("#134a43"), Color("#0c3b36"), 0.08, 0.0, 0.8)
+	materials["palm_trunk"] = Palette.standard(Color("#4a3428"), Color("#3a2a20"), 0.0, 0.0, 0.9)
+	materials["island"] = Palette.standard(Color("#0a232b"), Color("#0b3a44"), 0.14, 0.0, 0.9)
 
-	var rail_mat := ShaderMaterial.new()
-	rail_mat.shader = RAIL_SHADER
-	rail_mat.set_shader_parameter("rail_color", accent)
-	rail_mat.set_shader_parameter("strength", 0.95)
-	materials["rail_beam"] = rail_mat
+	var foam := ShaderMaterial.new()
+	foam.shader = FOAM_SHADER
+	foam.set_shader_parameter("foam_color", Palette.FOAM)
+	foam.set_shader_parameter("strength", 0.55)
+	foam.set_shader_parameter("flow", 2.6)
+	foam.set_shader_parameter("dashes", 1.0)
+	materials["foam"] = foam
+
+	var foam_cross := ShaderMaterial.new()
+	foam_cross.shader = FOAM_SHADER
+	foam_cross.set_shader_parameter("foam_color", Palette.FOAM)
+	foam_cross.set_shader_parameter("strength", 0.7)
+	foam_cross.set_shader_parameter("flow", 1.4)
+	foam_cross.set_shader_parameter("dashes", 0.0)
+	materials["foam_cross"] = foam_cross
 
 
 func _build_assets() -> void:
-	var slab := BoxMesh.new()
-	slab.size = Vector3(W, 0.5, L)
-	assets["slab"] = slab
+	var surface := PlaneMesh.new()
+	surface.size = Vector2(W, L)
+	surface.subdivide_width = 4
+	surface.subdivide_depth = 2
+	assets["surface"] = surface
 
-	var grid_plane := PlaneMesh.new()
-	grid_plane.size = Vector2(W, L)
-	assets["grid"] = grid_plane
+	var volume := BoxMesh.new()
+	volume.size = Vector3(W, 0.7, L)
+	assets["volume"] = volume
 
-	var rail := BoxMesh.new()
-	rail.size = Vector3(0.085, 0.085, L)
-	assets["rail"] = rail
+	var foam_line := PlaneMesh.new()
+	foam_line.size = Vector2(0.14, L)
+	assets["foam_line"] = foam_line
 
-	var rail_wall := QuadMesh.new()
-	rail_wall.size = Vector2(L, 1.65)
-	assets["rail_wall"] = rail_wall
+	var foam_edge := PlaneMesh.new()
+	foam_edge.size = Vector2(0.55, L)
+	assets["foam_edge"] = foam_edge
 
-	var under := BoxMesh.new()
-	under.size = Vector3(W + 0.34, 0.07, L)
-	assets["under"] = under
+	var foam_cross := PlaneMesh.new()
+	foam_cross.size = Vector2(W, 0.75)
+	assets["foam_cross"] = foam_cross
 
-	var lip := BoxMesh.new()
-	lip.size = Vector3(W, 0.1, 0.24)
-	assets["lip"] = lip
+	var reef_shelf := PlaneMesh.new()
+	reef_shelf.size = Vector2(W, L)
+	assets["reef_shelf"] = reef_shelf
 
-	var crystal := CylinderMesh.new()
-	crystal.top_radius = 0.04
-	crystal.bottom_radius = 0.58
-	crystal.height = 1.6
-	crystal.radial_segments = 5
-	crystal.rings = 1
-	assets["crystal"] = crystal
-
-	var block_ring := TorusMesh.new()
-	block_ring.inner_radius = 0.62
-	block_ring.outer_radius = 0.72
-	block_ring.rings = 24
-	block_ring.ring_segments = 4
-	assets["block_ring"] = block_ring
-
-	var gate_post := BoxMesh.new()
-	gate_post.size = Vector3(0.16, 2.75, 0.18)
-	assets["gate_post"] = gate_post
-
-	var gate_strip := BoxMesh.new()
-	gate_strip.size = Vector3(0.055, 2.55, 0.07)
-	assets["gate_strip"] = gate_strip
-
-	var gate_beam := BoxMesh.new()
-	gate_beam.size = Vector3(2.3, 0.3, 0.36)
-	assets["gate_beam"] = gate_beam
-
-	var gate_screen := QuadMesh.new()
-	gate_screen.size = Vector2(1.9, 0.62)
-	assets["gate_screen"] = gate_screen
-
-	var gate_laser := BoxMesh.new()
-	gate_laser.size = Vector3(2.0, 0.045, 0.06)
-	assets["gate_laser"] = gate_laser
-
-	var pillar := BoxMesh.new()
-	pillar.size = Vector3(0.9, 4.4, 0.72)
-	assets["pillar"] = pillar
-
-	var pillar_strip := BoxMesh.new()
-	pillar_strip.size = Vector3(0.075, 4.4, 0.1)
-	assets["pillar_strip"] = pillar_strip
-
-	var pillar_ring := TorusMesh.new()
-	pillar_ring.inner_radius = 0.62
-	pillar_ring.outer_radius = 0.72
-	pillar_ring.rings = 24
-	pillar_ring.ring_segments = 4
-	assets["pillar_ring"] = pillar_ring
-
-	var drone := SphereMesh.new()
-	drone.radius = 0.34
-	drone.height = 0.68
-	drone.radial_segments = 10
-	drone.rings = 5
-	assets["drone"] = drone
-
-	var drone_ring := TorusMesh.new()
-	drone_ring.inner_radius = 0.45
-	drone_ring.outer_radius = 0.54
-	drone_ring.rings = 24
-	drone_ring.ring_segments = 6
-	assets["drone_ring"] = drone_ring
-
-	var coin := SphereMesh.new()
-	coin.radius = 0.2
-	coin.height = 0.42
-	coin.radial_segments = 4
-	coin.rings = 4
-	assets["coin"] = coin
-
-	var arch_post := BoxMesh.new()
-	arch_post.size = Vector3(0.42, 7.0, 0.42)
-	assets["arch_post"] = arch_post
-
-	var arch_beam := BoxMesh.new()
-	arch_beam.size = Vector3(11.8, 0.4, 0.5)
-	assets["arch_beam"] = arch_beam
-
-	var arch_strip := BoxMesh.new()
-	arch_strip.size = Vector3(0.08, 6.4, 0.08)
-	assets["arch_strip"] = arch_strip
-
-	var arch_bar := BoxMesh.new()
-	arch_bar.size = Vector3(11.4, 0.06, 0.5)
-	assets["arch_bar"] = arch_bar
-
-	var rock := SphereMesh.new()
-	rock.radius = 1.0
-	rock.height = 2.0
-	rock.radial_segments = 7
-	rock.rings = 3
+	var rock := CylinderMesh.new()
+	rock.top_radius = 0.04
+	rock.bottom_radius = 0.78
+	rock.height = 1.7
+	rock.radial_segments = 5
+	rock.rings = 1
 	assets["rock"] = rock
 
-	var ring := TorusMesh.new()
-	ring.inner_radius = 1.35
-	ring.outer_radius = 1.55
-	ring.rings = 20
-	ring.ring_segments = 5
-	assets["decor_ring"] = ring
+	var rock_small := CylinderMesh.new()
+	rock_small.top_radius = 0.03
+	rock_small.bottom_radius = 0.42
+	rock_small.height = 0.95
+	rock_small.radial_segments = 5
+	rock_small.rings = 1
+	assets["rock_small"] = rock_small
+
+	var piling := CylinderMesh.new()
+	piling.top_radius = 0.26
+	piling.bottom_radius = 0.32
+	piling.height = 4.6
+	piling.radial_segments = 8
+	assets["piling"] = piling
+
+	var piling_band := TorusMesh.new()
+	piling_band.inner_radius = 0.28
+	piling_band.outer_radius = 0.36
+	piling_band.rings = 12
+	piling_band.ring_segments = 4
+	assets["piling_band"] = piling_band
+
+	var curtain := BoxMesh.new()
+	curtain.size = Vector3(2.0, 1.45, 0.07)
+	assets["curtain"] = curtain
+
+	var gate_post := BoxMesh.new()
+	gate_post.size = Vector3(0.14, 2.7, 0.16)
+	assets["gate_post"] = gate_post
+
+	var gate_beam := BoxMesh.new()
+	gate_beam.size = Vector3(2.35, 0.24, 0.3)
+	assets["gate_beam"] = gate_beam
+
+	var gate_laser := BoxMesh.new()
+	gate_laser.size = Vector3(2.0, 0.04, 0.06)
+	assets["gate_laser"] = gate_laser
+
+	var jelly := SphereMesh.new()
+	jelly.radius = 0.4
+	jelly.height = 0.5
+	jelly.radial_segments = 10
+	jelly.rings = 5
+	assets["jelly"] = jelly
+
+	var tentacle := BoxMesh.new()
+	tentacle.size = Vector3(0.035, 0.7, 0.035)
+	assets["jelly_tentacle"] = tentacle
+
+	var shell := SphereMesh.new()
+	shell.radius = 0.2
+	shell.height = 0.3
+	shell.radial_segments = 8
+	shell.rings = 4
+	assets["shell"] = shell
+
+	var shell_rim := TorusMesh.new()
+	shell_rim.inner_radius = 0.16
+	shell_rim.outer_radius = 0.22
+	shell_rim.rings = 12
+	shell_rim.ring_segments = 4
+	assets["shell_rim"] = shell_rim
+
+	var buoy := SphereMesh.new()
+	buoy.radius = 0.28
+	buoy.height = 0.56
+	buoy.radial_segments = 10
+	buoy.rings = 5
+	assets["buoy"] = buoy
+
+	var buoy_band := TorusMesh.new()
+	buoy_band.inner_radius = 0.24
+	buoy_band.outer_radius = 0.3
+	buoy_band.rings = 12
+	buoy_band.ring_segments = 4
+	assets["buoy_band"] = buoy_band
+
+	var palm_trunk := CylinderMesh.new()
+	palm_trunk.top_radius = 0.1
+	palm_trunk.bottom_radius = 0.17
+	palm_trunk.height = 3.4
+	palm_trunk.radial_segments = 6
+	assets["palm_trunk"] = palm_trunk
+
+	var palm_leaf := BoxMesh.new()
+	palm_leaf.size = Vector3(0.11, 0.04, 1.6)
+	assets["palm_leaf"] = palm_leaf
+
+	var islet := CylinderMesh.new()
+	islet.top_radius = 0.0
+	islet.bottom_radius = 1.8
+	islet.height = 1.8
+	islet.radial_segments = 6
+	islet.rings = 1
+	assets["islet"] = islet
 
 
 func _apply_accent() -> void:
 	if materials.is_empty():
 		return
-	var rail_mat: StandardMaterial3D = materials["rail"]
-	rail_mat.albedo_color = accent
-	rail_mat.emission = accent
-	var under: StandardMaterial3D = materials["underglow"]
-	under.emission = accent
-	var decor: StandardMaterial3D = materials["decor_glow"]
-	decor.albedo_color = accent
-	decor.emission = accent
-	var arch: StandardMaterial3D = materials["arch_glow"]
-	arch.albedo_color = accent
-	arch.emission = accent
-	var grid: ShaderMaterial = materials["grid"]
-	grid.set_shader_parameter("line_color", accent)
-	var beam: ShaderMaterial = materials["rail_beam"]
-	beam.set_shader_parameter("rail_color", accent)
+	var water: ShaderMaterial = materials["water"]
+	water.set_shader_parameter("accent_color", accent)
+	var shell: StandardMaterial3D = materials["shell"]
+	shell.emission = accent.lerp(Palette.GOLD, 0.6)
 
 
 func set_sector(value: int) -> void:
@@ -293,6 +294,7 @@ func set_sector(value: int) -> void:
 
 
 # ---------------------------------------------------------------- collisions
+
 
 func has_floor(distance: float) -> bool:
 	for gap in debug_gaps:
@@ -321,6 +323,7 @@ func check_hit(hitbox: Dictionary, distance: float) -> Dictionary:
 
 # ---------------------------------------------------------------- génération
 
+
 func ensure_ahead(distance: float) -> void:
 	var target := int((distance + HORIZON) / L) + 1
 	var budget := 6
@@ -338,20 +341,19 @@ func _spawn_module(index: int) -> void:
 	add_child(root)
 	module_roots.append({"root": root, "d0": d0})
 
-	# Suite d'un trou déjà commencé.
 	if gap_remaining > 0:
 		gap_remaining -= 1
+		_build_reef(root, d0)
 		if gap_remaining == 0:
 			_spawn_gap_lip(root, d0 + L)
-		_maybe_arch(root, index, d0)
 		return
 
-	# Nouveau trou ?
 	if _can_open_gap(d0):
 		var gap_modules := 1
 		if d0 > 480.0 and rng.randf() < 0.32:
 			gap_modules = 2
 		gap_remaining = gap_modules - 1
+		_build_reef(root, d0)
 		_spawn_gap_lip(root, d0)
 		if gap_remaining == 0:
 			_spawn_gap_lip(root, d0 + L)
@@ -359,13 +361,10 @@ func _spawn_module(index: int) -> void:
 		_spawn_coin_arc(LANES[1], d0 - 1.4, gap_end - d0 + 3.6, 6, 1.25)
 		last_gap_end = gap_end
 		next_obstacle_d = maxf(next_obstacle_d, gap_end + 11.0)
-		_maybe_decor(root, index, d0, gap_modules)
-		_maybe_arch(root, index, d0)
 		return
 
-	_build_floor(root, d0)
+	_build_water(root, d0)
 	_maybe_decor(root, index, d0)
-	_maybe_arch(root, index, d0)
 	_maybe_obstacle(root, d0)
 	_maybe_coin_row(d0)
 
@@ -381,16 +380,19 @@ func _can_open_gap(d0: float) -> bool:
 	return rng.randf() < chance
 
 
-func _build_floor(root: Node3D, d0: float) -> void:
+func _build_water(root: Node3D, d0: float) -> void:
 	var center := Vector3(0, 0, -d0 - L * 0.5)
-	_mesh(assets["slab"], materials["floor"], root, center + Vector3(0, -0.27, 0))
-	_mesh(assets["under"], materials["underglow"], root, center + Vector3(0, -0.56, 0), Vector3.ZERO, false)
-	_mesh(assets["grid"], materials["grid"], root, center + Vector3(0, 0.012, 0), Vector3.ZERO, false)
+	_mesh(assets["surface"], materials["water"], root, center + Vector3(0, 0.02, 0), Vector3.ZERO, false)
+	_mesh(assets["volume"], materials["water_deep"], root, center + Vector3(0, -0.35, 0), Vector3.ZERO, false)
+	for x in [-1.175, 1.175]:
+		_mesh(assets["foam_line"], materials["foam"], root,
+			center + Vector3(x, 0.07, 0), Vector3.ZERO, false)
 	for side in [-1.0, 1.0]:
-		_mesh(assets["rail"], materials["rail"], root,
-			center + Vector3(side * (HALF_W - 0.05), 0.05, 0), Vector3.ZERO, false)
-		_mesh(assets["rail_wall"], materials["rail_beam"], root,
-			center + Vector3(side * (HALF_W + 0.02), 0.84, 0), Vector3(0, side * PI * 0.5, 0), false)
+		_mesh(assets["foam_edge"], materials["foam"], root,
+			center + Vector3(side * (HALF_W - 0.28), 0.08, 0), Vector3.ZERO, false)
+	_mesh(assets["foam_edge"], materials["foam"], root,
+		center + Vector3(HALF_W - 0.08, 0.16, 0), Vector3.ZERO, false,
+		Vector3(1.2, 1.0, 1.0))
 	_add_floor_range(d0, d0 + L)
 
 
@@ -404,11 +406,25 @@ func _add_floor_range(start_d: float, end_d: float) -> void:
 	floor_ranges.append(Vector2(start_d, end_d))
 
 
+func _build_reef(root: Node3D, d0: float) -> void:
+	var center := Vector3(0, 0, -d0 - L * 0.5)
+	_mesh(assets["reef_shelf"], materials["reef"], root,
+		center + Vector3(0, -1.45, 0), Vector3.ZERO, false)
+	for i in 4:
+		var x := rng.randf_range(-HALF_W + 1.2, HALF_W - 1.2)
+		var z := -d0 - rng.randf_range(0.5, L - 0.5)
+		var scale := rng.randf_range(0.7, 1.5)
+		_mesh(assets["rock"], materials["rock_wet"], root,
+			Vector3(x, -1.35, z),
+			Vector3(rng.randf_range(-0.12, 0.12), rng.randf() * TAU, rng.randf_range(-0.18, 0.18)),
+			false, Vector3(scale, scale * 0.7, scale))
+
+
 func _spawn_gap_lip(root: Node3D, at_d: float) -> void:
-	var pos := Vector3(0, 0.03, -at_d)
-	_mesh(assets["lip"], materials["lip"], root, pos, Vector3.ZERO, false)
-	_halo(root, pos + Vector3(-3.2, 0.5, 0), 2.4, Palette.MAGENTA, 0.4)
-	_halo(root, pos + Vector3(3.2, 0.5, 0), 2.4, Palette.MAGENTA, 0.4)
+	var pos := Vector3(0, 0.09, -at_d)
+	_mesh(assets["foam_cross"], materials["foam_cross"], root, pos, Vector3.ZERO, false)
+	_halo(root, pos + Vector3(-4.6, 0.35, 0), 2.2, Palette.FOAM, 0.28)
+	_halo(root, pos + Vector3(4.6, 0.35, 0), 2.2, Palette.FOAM, 0.28)
 
 
 func _maybe_obstacle(root: Node3D, d0: float) -> void:
@@ -421,7 +437,6 @@ func _maybe_obstacle(root: Node3D, d0: float) -> void:
 	var roll := rng.randf()
 	var extra_spacing := 0.0
 	if d0 > 250.0 and roll > 0.88:
-		# Deux obstacles, une seule voie libre.
 		var free_lane := rng.randi_range(0, 2)
 		var lanes: Array[int] = []
 		for lane in 3:
@@ -487,13 +502,13 @@ func _spawn_coin(x: float, y: float, d: float) -> void:
 	var node := Node3D.new()
 	node.position = Vector3(x, y, -d)
 	add_child(node)
-	var gem := _mesh(assets["coin"], materials["coin"], node, Vector3.ZERO, Vector3(0, 0, PI * 0.25), false,
-		Vector3(1.0, 1.25, 1.0))
-	gem.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var core := _mesh(assets["coin"], materials["coin_core"], node, Vector3.ZERO, Vector3(0, 0, PI * 0.25), false,
-		Vector3(0.45, 0.62, 0.45))
-	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_halo(node, Vector3.ZERO, 1.0, Palette.GOLD, 0.55, 2.0)
+	var shell := _mesh(assets["shell"], materials["shell"], node, Vector3.ZERO,
+		Vector3(0.2, 0, 0.15), false, Vector3(1.15, 0.55, 1.0))
+	shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var rim := _mesh(assets["shell_rim"], materials["shell_core"], node, Vector3.ZERO,
+		Vector3(PI * 0.5, 0, 0), false, Vector3(1.05, 1.0, 1.05))
+	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_halo(node, Vector3.ZERO, 1.0, Palette.GOLD, 0.45, 2.0)
 	coins.append({
 		"node": node,
 		"d": d,
@@ -528,62 +543,66 @@ func _spawn_obstacle(type: String, lane: int, d: float) -> void:
 
 	match type:
 		"block":
-			var crystal := _mesh(assets["crystal"], materials["block"], node,
-				Vector3(0, 0.78, 0), Vector3(0, rng.randf() * TAU, 0.07))
-			crystal.scale = Vector3(1.0, 1.0, 0.85)
-			var shard := _mesh(assets["crystal"], materials["block"], node,
-				Vector3(0.4, 0.4, 0.22), Vector3(0.12, rng.randf() * TAU, -0.4))
-			shard.scale = Vector3(0.52, 0.5, 0.52)
-			var core := _mesh(assets["crystal"], materials["block_core"], node,
-				Vector3(0, 0.72, 0), Vector3(0, 0.4, 0.07), false, Vector3(0.28, 0.55, 0.24))
-			core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			var ring := _mesh(assets["block_ring"], materials["block_glow_ring"], node,
-				Vector3(0, 0.02, 0), Vector3.ZERO, false)
-			ring.scale = Vector3(1.1, 1.0, 1.1)
-			_halo(node, Vector3(0, 0.8, 0), 2.7, Palette.MAGENTA, 0.42)
+			_mesh(assets["rock"], materials["rock"], node,
+				Vector3(0, 0.82, 0),
+				Vector3(0, rng.randf() * TAU, 0.06),
+				true, Vector3(1.0, 1.0, 0.9))
+			_mesh(assets["rock_small"], materials["rock"], node,
+				Vector3(0.38, 0.36, 0.18),
+				Vector3(0.12, rng.randf() * TAU, -0.4),
+				true, Vector3(0.6, 0.7, 0.6))
+			_mesh(assets["rock_small"], materials["rock_wet"], node,
+				Vector3(-0.3, 0.26, -0.18),
+				Vector3(-0.1, rng.randf() * TAU, 0.35),
+				true, Vector3(0.5, 0.6, 0.5))
+			_mesh(assets["buoy_band"], materials["foam_static"], node,
+				Vector3(0, 0.06, 0), Vector3.ZERO, false, Vector3(2.3, 1.0, 2.3))
+			_halo(node, Vector3(0, 0.75, 0), 2.6, Palette.CYAN, 0.22)
 			data["half_w"] = 0.64
 			data["half_z"] = 0.52
 			data["y_max"] = 1.45
 		"gate":
 			for side in [-1.0, 1.0]:
-				_mesh(assets["gate_post"], materials["gate"], node,
-					Vector3(side * 1.08, 1.37, 0))
-				_mesh(assets["gate_strip"], materials["gate_glow"], node,
-					Vector3(side * 1.08, 1.3, -0.1), Vector3.ZERO, false)
-			_mesh(assets["gate_beam"], materials["gate"], node, Vector3(0, 2.05, 0))
-			var screen := _mesh(assets["gate_screen"], materials["gate_glass"], node,
-				Vector3(0, 1.55, 0.02), Vector3.ZERO, false)
-			screen.scale = Vector3(1.0, 1.0, 1.0)
-			_mesh(assets["gate_laser"], materials["gate_glow"], node,
-				Vector3(0, 1.12, 0), Vector3.ZERO, false)
-			_halo(node, Vector3(0, 1.5, 0), 2.8, Palette.ORANGE, 0.34)
+				_mesh(assets["gate_post"], materials["wood"], node,
+					Vector3(side * 1.08, 1.35, 0))
+				_mesh(assets["gate_laser"], materials["curtain_foam"], node,
+					Vector3(side * 1.08, 1.08, -0.08), Vector3.ZERO, false)
+			_mesh(assets["gate_beam"], materials["wood"], node, Vector3(0, 2.55, 0))
+			var screen := _mesh(assets["curtain"], materials["curtain"], node,
+				Vector3(0, 1.75, 0.02), Vector3.ZERO, false)
+			screen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_mesh(assets["gate_laser"], materials["curtain_foam"], node,
+				Vector3(0, 1.08, 0), Vector3.ZERO, false)
+			_halo(node, Vector3(0, 1.6, 0), 2.8, Palette.CYAN, 0.3)
 			data["half_w"] = 1.02
 			data["half_z"] = 0.36
 			data["y_min"] = 1.05
 			data["y_max"] = 2.5
 		"pillar":
-			_mesh(assets["pillar"], materials["pillar"], node, Vector3(0, 2.2, 0))
-			for side in [-1.0, 1.0]:
-				_mesh(assets["pillar_strip"], materials["pillar_glow"], node,
-					Vector3(side * 0.46, 2.2, -0.33), Vector3.ZERO, false)
-			for height in [1.05, 2.55, 3.8]:
-				_mesh(assets["pillar_ring"], materials["pillar_glow"], node,
+			_mesh(assets["piling"], materials["wood"], node, Vector3(0, 2.3, 0))
+			for height in [0.8, 1.8, 3.2]:
+				_mesh(assets["piling_band"], materials["rope"], node,
 					Vector3(0, height, 0), Vector3.ZERO, false)
-			_halo(node, Vector3(0, 1.2, 0), 2.8, Palette.MAGENTA, 0.32)
+			_mesh(assets["buoy_band"], materials["buoy"], node,
+				Vector3(0, 1.1, 0), Vector3.ZERO, false, Vector3(1.5, 1.0, 1.5))
+			var lamp := _mesh(assets["buoy"], materials["shell_core"], node,
+				Vector3(0, 4.45, 0), Vector3.ZERO, false, Vector3(0.55, 0.55, 0.55))
+			lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_halo(node, Vector3(0, 4.4, 0), 2.0, Palette.GOLD, 0.35)
 			data["half_w"] = 0.52
 			data["half_z"] = 0.46
 			data["y_max"] = 4.4
 		"drone":
-			var shell := _mesh(assets["drone"], materials["drone"], node, Vector3(0, 1.05, 0))
-			shell.scale = Vector3(1.0, 0.9, 1.0)
-			for tilt in [0.0, PI * 0.5]:
-				var ring := _mesh(assets["drone_ring"], materials["drone_glow"], node,
-					Vector3(0, 1.05, 0), Vector3(tilt, 0, 0), false)
-				ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			var eye := _mesh(assets["drone"], materials["drone_glow"], node,
-				Vector3(0, 1.05, -0.24), Vector3.ZERO, false, Vector3(0.4, 0.4, 0.4))
-			eye.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			_halo(node, Vector3(0, 1.05, 0), 2.4, Palette.MAGENTA, 0.4)
+			var bell := _mesh(assets["jelly"], materials["jelly"], node,
+				Vector3(0, 1.05, 0), Vector3.ZERO, false, Vector3(1.0, 0.7, 1.0))
+			bell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			for i in 6:
+				var angle := TAU * float(i) / 6.0
+				var tentacle := _mesh(assets["jelly_tentacle"], materials["jelly_glow"], node,
+					Vector3(cos(angle) * 0.2, 0.62, sin(angle) * 0.2),
+					Vector3(cos(angle) * 0.18, 0, sin(angle) * 0.18), false)
+				tentacle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_halo(node, Vector3(0, 1.05, 0), 2.2, Palette.MINT, 0.32)
 			data["half_w"] = 0.58
 			data["half_z"] = 0.46
 			data["y_min"] = 0.5
@@ -595,74 +614,61 @@ func _spawn_obstacle(type: String, lane: int, d: float) -> void:
 
 # ---------------------------------------------------------------- décor
 
-func _maybe_decor(root: Node3D, index: int, d0: float, gap_modules: int = 0) -> void:
-	if index % 2 == 0 and gap_modules == 0:
-		var side := -1.0 if rng.randf() < 0.5 else 1.0
-		var base_x := side * rng.randf_range(5.4, 7.6)
-		var cluster := rng.randi_range(1, 3)
-		for i in cluster:
-			var height := rng.randf_range(1.2, 4.6)
-			var crystal := _mesh(assets["crystal"], materials["rock"], root,
-				Vector3(base_x + rng.randf_range(-0.8, 0.8), height * 0.5 - 0.3, -d0 - rng.randf_range(0.5, 4.5)),
-				Vector3(rng.randf_range(-0.15, 0.15), rng.randf() * TAU, rng.randf_range(-0.25, 0.25)))
-			crystal.scale = Vector3(rng.randf_range(0.7, 1.4), height / 1.6, rng.randf_range(0.7, 1.4))
-			if rng.randf() < 0.55:
-				var tip := _mesh(assets["crystal"], materials["decor_glow"], root,
-					crystal.position + Vector3(0, height * 0.42, 0), Vector3.ZERO, false,
-					Vector3(0.22, 0.22, 0.22))
-				tip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_halo(root, Vector3(base_x, 1.4, -d0 - 2.2), 4.5, accent, 0.18)
 
-	if index % 13 == 6:
-		var side := -1.0 if rng.randf() < 0.5 else 1.0
-		var island := Node3D.new()
-		var at := Vector3(side * rng.randf_range(9.0, 13.0), rng.randf_range(4.5, 6.5), -d0 - 2.0)
-		island.position = at
-		add_child(island)
-		var rock := _mesh(assets["rock"], materials["rock"], island, Vector3.ZERO,
-			Vector3(0.2, rng.randf() * TAU, 0.1))
-		rock.scale = Vector3(rng.randf_range(1.8, 3.0), rng.randf_range(0.5, 0.9), rng.randf_range(1.8, 3.0))
-		var ring := _mesh(assets["decor_ring"], materials["decor_glow"], island, Vector3(0, 0.2, 0),
-			Vector3.ZERO, false)
-		ring.scale = Vector3(1.2, 1.2, 1.2)
-		_halo(island, Vector3(0, 0.4, 0), 5.0, accent, 0.15)
+func _maybe_decor(root: Node3D, index: int, d0: float) -> void:
+	if index % 9 == 3:
+		var side := -1.0 if rng.randf() < 0.65 else 1.0
+		var islet := Node3D.new()
+		var at := Vector3(side * rng.randf_range(8.5, 13.0), 0.1, -d0 - 2.0)
+		islet.position = at
+		add_child(islet)
+		_mesh(assets["islet"], materials["island"], islet,
+			Vector3(0, -0.2, 0), Vector3(0, rng.randf() * TAU, 0), false,
+			Vector3(rng.randf_range(1.2, 2.0), rng.randf_range(0.6, 1.1), rng.randf_range(1.2, 2.0)))
+		if rng.randf() < 0.75:
+			_build_palm(islet, Vector3(0, 0.5, 0), rng.randf_range(2.8, 4.4))
 		decor_anim.append({
-			"node": island,
+			"node": islet,
 			"base_y": at.y,
 			"phase": rng.randf() * TAU,
-			"speed": rng.randf_range(0.5, 1.1),
-			"amp": rng.randf_range(0.15, 0.45),
-			"spin": rng.randf_range(-0.12, 0.12),
+			"speed": rng.randf_range(0.45, 0.8),
+			"amp": rng.randf_range(0.08, 0.22),
+			"spin": rng.randf_range(-0.05, 0.05),
+		})
+
+	if index % 7 == 2:
+		var buoy := Node3D.new()
+		var at := Vector3(5.1, 0.35, -d0 - rng.randf_range(1.0, 4.0))
+		buoy.position = at
+		add_child(buoy)
+		_mesh(assets["buoy"], materials["buoy"], buoy, Vector3.ZERO, Vector3.ZERO, false)
+		_mesh(assets["buoy_band"], materials["buoy_band"], buoy,
+			Vector3(0, 0.02, 0), Vector3(0, 0.3, 0), false, Vector3(1.0, 1.0, 1.0))
+		decor_anim.append({
+			"node": buoy,
+			"base_y": at.y,
+			"phase": rng.randf() * TAU,
+			"speed": rng.randf_range(0.7, 1.2),
+			"amp": rng.randf_range(0.08, 0.16),
+			"spin": rng.randf_range(-0.1, 0.1),
 		})
 
 
-func _maybe_arch(root: Node3D, index: int, d0: float) -> void:
-	if index < 6 or index % 8 != 5:
-		return
-	var center_z := -d0 - L * 0.5
-	for side in [-1.0, 1.0]:
-		_mesh(assets["arch_post"], materials["arch"], root,
-			Vector3(side * 5.9, 3.5, center_z))
-		_mesh(assets["arch_strip"], materials["arch_glow"], root,
-			Vector3(side * 5.9, 3.3, center_z - 0.22), Vector3.ZERO, false)
-	_mesh(assets["arch_beam"], materials["arch"], root, Vector3(0, 6.9, center_z))
-	_mesh(assets["arch_bar"], materials["arch_glow"], root,
-		Vector3(0, 6.68, center_z - 0.28), Vector3.ZERO, false)
-	_halo(root, Vector3(0, 6.6, center_z), 5.0, accent, 0.2)
-
-	var label := Label3D.new()
-	label.text = "NEON LEAP" if index % 16 == 5 else "SECTEUR %02d" % (sector + 1)
-	label.font = BOLD_FONT
-	label.font_size = 64
-	label.pixel_size = 0.012
-	label.outline_size = 14
-	label.outline_modulate = Color(0.02, 0.005, 0.06, 0.95)
-	label.modulate = accent
-	label.position = Vector3(0, 5.65, center_z + 0.3)
-	root.add_child(label)
+func _build_palm(parent: Node3D, at: Vector3, height: float) -> void:
+	var trunk := _mesh(assets["palm_trunk"], materials["palm_trunk"], parent,
+		at + Vector3(0, height * 0.5, 0), Vector3(0, 0, 0.08), false,
+		Vector3(1.0, height / 3.4, 1.0))
+	trunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for i in 6:
+		var angle := TAU * float(i) / 6.0
+		var direction := Vector3(cos(angle), 0.0, sin(angle))
+		_mesh(assets["palm_leaf"], materials["palm"], parent,
+			at + Vector3(0, height, 0) + direction * 0.72,
+			Vector3(0.28, -angle, 0.0), false)
 
 
 # ---------------------------------------------------------------- helpers
+
 
 func _mesh(mesh: Mesh, material: Material, parent: Node3D, at: Vector3,
 		rot: Vector3 = Vector3.ZERO, shadows: bool = true,
@@ -724,6 +730,7 @@ func _prune(distance: float) -> void:
 
 
 # ---------------------------------------------------------------- helpers de test
+
 
 func debug_spawn_obstacle(type: String, lane: int, d: float) -> void:
 	_spawn_obstacle(type, lane, d)
