@@ -1,6 +1,7 @@
 extends Node3D
-## Surfeur de Neon Leap : planche corail, combinaison, pose de carve,
-## saut/double saut, accroupissement, chute et sillage d'écume.
+## Surfeur de Shorebreak Surfers : silhouette cartoon inspirée des jeux
+## d'arcade, planche détaillée, pose de carve, saut/double saut,
+## accroupissement, chute et sillage d'écume.
 
 signal jumped(kind: int)
 signal landed(force: float, dive: bool)
@@ -59,6 +60,10 @@ var hair_mat: StandardMaterial3D
 var dark_mat: StandardMaterial3D
 var board_mat: StandardMaterial3D
 var deck_mat: StandardMaterial3D
+var shorts_mat: StandardMaterial3D
+var shoe_mat: StandardMaterial3D
+var sole_mat: StandardMaterial3D
+var eye_mat: StandardMaterial3D
 var accent_mat: StandardMaterial3D
 var glow_mat: StandardMaterial3D
 var visor_mat: StandardMaterial3D
@@ -87,12 +92,16 @@ func _build_body() -> void:
 
 	# ------------------------------------------------------------ la planche
 
-	suit_mat = Palette.standard(Color("#0b3540"), Color("#0f5d66"), 0.12, 0.3, 0.34)
-	skin_mat = Palette.standard(Color("#d89a6c"), Color("#ffb37a"), 0.05, 0.0, 0.7)
-	hair_mat = Palette.standard(Color("#2a1a16"), Color("#5a2a1e"), 0.02, 0.0, 0.8)
-	dark_mat = Palette.standard(Color("#07191f"), Color("#0a2a33"), 0.06, 0.55, 0.3)
-	board_mat = Palette.standard(Color("#ff7a59"), Color("#ff5a4a"), 0.35, 0.15, 0.35)
-	deck_mat = Palette.standard(Color("#ffe3c2"), Color("#ffd9a0"), 0.25, 0.0, 0.6)
+	suit_mat = Palette.standard(Color("#ff6a4d"), Color("#ff9a5c"), 0.10, 0.05, 0.55)
+	skin_mat = Palette.standard(Color("#d68f5e"), Color("#ffb37a"), 0.03, 0.0, 0.65)
+	hair_mat = Palette.standard(Color("#2b1a17"), Color("#4a2a1e"), 0.02, 0.0, 0.8)
+	dark_mat = Palette.standard(Color("#13232b"), Color("#1c3a44"), 0.04, 0.35, 0.4)
+	board_mat = Palette.standard(Color("#ff7a59"), Color("#ff5a4a"), 0.30, 0.10, 0.4)
+	deck_mat = Palette.standard(Color("#ffe8c8"), Color("#ffd9a0"), 0.20, 0.0, 0.6)
+	shorts_mat = Palette.standard(Color("#0e6b7a"), Color("#128a94"), 0.08, 0.05, 0.5)
+	shoe_mat = Palette.standard(Color("#fdf6e8"), Color("#ffb37a"), 0.12, 0.0, 0.5)
+	sole_mat = Palette.standard(Color("#fffaf0"), Color("#ffe0b8"), 0.05, 0.0, 0.7)
+	eye_mat = Palette.standard(Color("#fbf7ee"), Color("#ffffff"), 0.15, 0.0, 0.4)
 	accent_mat = Palette.neon(accent, 2.6)
 	glow_mat = Palette.standard(accent, accent, 4.2, 0.1, 0.2)
 	visor_mat = Palette.standard(Color("#061018"), Color("#5ffbf1"), 0.6, 0.85, 0.08)
@@ -102,37 +111,45 @@ func _build_body() -> void:
 	board.position = Vector3(0, 0.10, 0)
 	visual.add_child(board)
 
-	var deck := _mesh(CapsuleMesh.new(), board_mat, board)
-	(deck.mesh as CapsuleMesh).radius = 0.3
-	(deck.mesh as CapsuleMesh).height = 2.0
-	(deck.mesh as CapsuleMesh).radial_segments = 16
-	(deck.mesh as CapsuleMesh).rings = 6
-	deck.rotation.x = PI * 0.5
-	deck.scale = Vector3(1.0, 1.0, 0.16)
+	# Pont plat, nose et tail arrondis : une vraie planche de shortboard.
+	var deck := _mesh(BoxMesh.new(), board_mat, board)
+	(deck.mesh as BoxMesh).size = Vector3(0.6, 0.075, 1.76)
+	deck.position = Vector3(0, 0.045, 0.02)
 
-	var wax := _mesh(BoxMesh.new(), deck_mat, board)
-	(wax.mesh as BoxMesh).size = Vector3(0.1, 0.012, 1.55)
-	wax.position = Vector3(0, 0.055, -0.04)
-	wax.rotation.x = 0.0
+	for tip_z in [-0.86, 0.88]:
+		var cap := _mesh(CapsuleMesh.new(), board_mat, board)
+		(cap.mesh as CapsuleMesh).radius = 0.3
+		(cap.mesh as CapsuleMesh).height = 0.52 if tip_z < 0.0 else 0.42
+		(cap.mesh as CapsuleMesh).radial_segments = 16
+		(cap.mesh as CapsuleMesh).rings = 6
+		cap.rotation.x = PI * 0.5
+		cap.scale = Vector3(1.0, 1.0, 0.125)
+		cap.position = Vector3(0, 0.045, tip_z)
 
-	var nose := _mesh(BoxMesh.new(), accent_mat, board)
-	(nose.mesh as BoxMesh).size = Vector3(0.16, 0.014, 0.26)
-	nose.position = Vector3(0, 0.058, -0.78)
-	nose.rotation.x = -0.04
+	var stringer := _mesh(BoxMesh.new(), deck_mat, board)
+	(stringer.mesh as BoxMesh).size = Vector3(0.05, 0.012, 1.7)
+	stringer.position = Vector3(0, 0.088, 0.02)
 
 	for side in [-1.0, 1.0]:
 		var rail := _mesh(BoxMesh.new(), accent_mat, board)
-		(rail.mesh as BoxMesh).size = Vector3(0.035, 0.026, 1.74)
-		rail.position = Vector3(0.275 * side, 0.015, 0.02)
-		rail.rotation.x = 0.0
+		(rail.mesh as BoxMesh).size = Vector3(0.045, 0.028, 1.6)
+		rail.position = Vector3(0.285 * side, 0.062, 0.02)
+
+	var nose_patch := _mesh(BoxMesh.new(), accent_mat, board)
+	(nose_patch.mesh as BoxMesh).size = Vector3(0.16, 0.014, 0.2)
+	nose_patch.position = Vector3(0, 0.09, -0.75)
 
 	var pad := _mesh(BoxMesh.new(), dark_mat, board)
-	(pad.mesh as BoxMesh).size = Vector3(0.21, 0.016, 0.32)
-	pad.position = Vector3(0, 0.06, 0.64)
+	(pad.mesh as BoxMesh).size = Vector3(0.24, 0.016, 0.32)
+	pad.position = Vector3(0, 0.09, 0.62)
+	for i in 3:
+		var ridge := _mesh(BoxMesh.new(), accent_mat, board)
+		(ridge.mesh as BoxMesh).size = Vector3(0.22, 0.008, 0.03)
+		ridge.position = Vector3(0, 0.10, 0.53 + float(i) * 0.07)
 
 	var fin := _mesh(BoxMesh.new(), dark_mat, board)
-	(fin.mesh as BoxMesh).size = Vector3(0.035, 0.2, 0.26)
-	fin.position = Vector3(0.0, -0.1, 0.68)
+	(fin.mesh as BoxMesh).size = Vector3(0.035, 0.2, 0.24)
+	fin.position = Vector3(0.0, -0.07, 0.8)
 	fin.rotation.x = -0.14
 
 	# ------------------------------------------------------------ le surfeur
@@ -141,81 +158,179 @@ func _build_body() -> void:
 	pivot.position = Vector3(0, 0.72, 0)
 	visual.add_child(pivot)
 
+	# Torse compact, sweat corail et poche dorsale : proportions cartoon.
 	var torso := _mesh(CapsuleMesh.new(), suit_mat, pivot)
-	(torso.mesh as CapsuleMesh).radius = 0.2
-	(torso.mesh as CapsuleMesh).height = 0.58
-	torso.position = Vector3(0, 0.02, 0)
+	(torso.mesh as CapsuleMesh).radius = 0.195
+	(torso.mesh as CapsuleMesh).height = 0.48
+	torso.position = Vector3(0, 0.03, 0)
+	torso.scale = Vector3(1.0, 1.0, 0.82)
 
-	var chest := _mesh(BoxMesh.new(), suit_mat, pivot)
-	(chest.mesh as BoxMesh).size = Vector3(0.3, 0.2, 0.12)
-	chest.position = Vector3(0, 0.1, -0.14)
+	var torso_hem := _mesh(BoxMesh.new(), suit_mat, pivot)
+	(torso_hem.mesh as BoxMesh).size = Vector3(0.33, 0.07, 0.25)
+	torso_hem.position = Vector3(0, -0.19, 0)
+
+	var pocket := _mesh(BoxMesh.new(), board_mat, pivot)
+	(pocket.mesh as BoxMesh).size = Vector3(0.2, 0.1, 0.02)
+	pocket.position = Vector3(0, -0.02, -0.163)
+
+	var logo := _mesh(BoxMesh.new(), accent_mat, pivot)
+	(logo.mesh as BoxMesh).size = Vector3(0.05, 0.05, 0.014)
+	logo.position = Vector3(0, 0.11, -0.171)
+	logo.rotation.z = PI * 0.25
 
 	var zip := _mesh(BoxMesh.new(), dark_mat, pivot)
-	(zip.mesh as BoxMesh).size = Vector3(0.025, 0.3, 0.02)
-	zip.position = Vector3(0, 0.08, -0.205)
+	(zip.mesh as BoxMesh).size = Vector3(0.016, 0.22, 0.016)
+	zip.position = Vector3(0, 0.08, -0.18)
+
+	var hood := _mesh(SphereMesh.new(), suit_mat, pivot)
+	(hood.mesh as SphereMesh).radius = 0.15
+	(hood.mesh as SphereMesh).height = 0.3
+	(hood.mesh as SphereMesh).radial_segments = 12
+	(hood.mesh as SphereMesh).rings = 6
+	hood.position = Vector3(0, 0.26, 0.12)
+	hood.scale = Vector3(1.2, 0.62, 0.95)
 
 	for side in [-1.0, 1.0]:
-		var shoulder := _mesh(BoxMesh.new(), accent_mat, pivot)
-		(shoulder.mesh as BoxMesh).size = Vector3(0.11, 0.042, 0.17)
-		shoulder.position = Vector3(0.16 * side, 0.235, 0)
+		var shoulder := _mesh(SphereMesh.new(), suit_mat, pivot)
+		(shoulder.mesh as SphereMesh).radius = 0.085
+		(shoulder.mesh as SphereMesh).height = 0.17
+		(shoulder.mesh as SphereMesh).radial_segments = 10
+		(shoulder.mesh as SphereMesh).rings = 5
+		shoulder.position = Vector3(0.2 * side, 0.19, 0)
+		shoulder.scale = Vector3(1.15, 0.9, 1.0)
 
-	var back := _mesh(BoxMesh.new(), glow_mat, pivot)
-	(back.mesh as BoxMesh).size = Vector3(0.09, 0.09, 0.03)
-	back.position = Vector3(0, 0.12, 0.2)
-	back.rotation.x = 0.12
+		var strap := _mesh(BoxMesh.new(), dark_mat, pivot)
+		(strap.mesh as BoxMesh).size = Vector3(0.038, 0.3, 0.02)
+		strap.position = Vector3(0.1 * side, 0.1, -0.16)
+		strap.rotation.z = 0.08 * side
+
+	var pack := _mesh(BoxMesh.new(), shorts_mat, pivot)
+	(pack.mesh as BoxMesh).size = Vector3(0.24, 0.28, 0.12)
+	pack.position = Vector3(0, 0.07, 0.21)
+
+	var buckle := _mesh(BoxMesh.new(), glow_mat, pivot)
+	(buckle.mesh as BoxMesh).size = Vector3(0.06, 0.06, 0.02)
+	buckle.position = Vector3(0, 0.02, 0.275)
+	_add_halo(pivot, Vector3(0, 0.02, 0.29), 0.5, accent, 0.3)
 
 	var neck := _mesh(CylinderMesh.new(), skin_mat, pivot)
-	(neck.mesh as CylinderMesh).top_radius = 0.07
-	(neck.mesh as CylinderMesh).bottom_radius = 0.08
+	(neck.mesh as CylinderMesh).top_radius = 0.075
+	(neck.mesh as CylinderMesh).bottom_radius = 0.09
 	(neck.mesh as CylinderMesh).height = 0.12
-	neck.position = Vector3(0, 0.34, 0)
+	neck.position = Vector3(0, 0.31, 0)
 
 	var head := _mesh(SphereMesh.new(), skin_mat, pivot)
-	(head.mesh as SphereMesh).radius = 0.17
-	(head.mesh as SphereMesh).height = 0.34
-	(head.mesh as SphereMesh).radial_segments = 12
-	(head.mesh as SphereMesh).rings = 6
-	head.position = Vector3(0, 0.46, 0)
+	(head.mesh as SphereMesh).radius = 0.215
+	(head.mesh as SphereMesh).height = 0.43
+	(head.mesh as SphereMesh).radial_segments = 16
+	(head.mesh as SphereMesh).rings = 8
+	head.position = Vector3(0, 0.44, 0)
+	head.scale = Vector3(1.0, 1.02, 0.96)
+
+	for side in [-1.0, 1.0]:
+		var ear := _mesh(SphereMesh.new(), skin_mat, pivot)
+		(ear.mesh as SphereMesh).radius = 0.045
+		(ear.mesh as SphereMesh).height = 0.09
+		(ear.mesh as SphereMesh).radial_segments = 8
+		(ear.mesh as SphereMesh).rings = 4
+		ear.position = Vector3(0.205 * side, 0.44, 0)
 
 	var hair := _mesh(SphereMesh.new(), hair_mat, pivot)
-	(hair.mesh as SphereMesh).radius = 0.176
-	(hair.mesh as SphereMesh).height = 0.35
-	(hair.mesh as SphereMesh).radial_segments = 12
-	(hair.mesh as SphereMesh).rings = 6
-	hair.position = Vector3(0, 0.5, 0.02)
-	hair.scale = Vector3(1.02, 0.78, 1.02)
+	(hair.mesh as SphereMesh).radius = 0.222
+	(hair.mesh as SphereMesh).height = 0.444
+	(hair.mesh as SphereMesh).radial_segments = 16
+	(hair.mesh as SphereMesh).rings = 8
+	hair.position = Vector3(0, 0.475, 0.035)
+	hair.scale = Vector3(1.03, 0.86, 0.92)
 
 	var quiff := _mesh(BoxMesh.new(), hair_mat, pivot)
-	(quiff.mesh as BoxMesh).size = Vector3(0.13, 0.1, 0.16)
-	quiff.position = Vector3(0.02, 0.62, -0.05)
-	quiff.rotation.z = -0.2
+	(quiff.mesh as BoxMesh).size = Vector3(0.17, 0.13, 0.2)
+	quiff.position = Vector3(0.03, 0.62, -0.055)
+	quiff.rotation.z = -0.18
 
-	var visor := _mesh(BoxMesh.new(), visor_mat, pivot)
-	(visor.mesh as BoxMesh).size = Vector3(0.25, 0.055, 0.035)
-	visor.position = Vector3(0, 0.46, -0.16)
+	for side in [-1.0, 1.0]:
+		var sideburn := _mesh(BoxMesh.new(), hair_mat, pivot)
+		(sideburn.mesh as BoxMesh).size = Vector3(0.028, 0.11, 0.05)
+		sideburn.position = Vector3(0.205 * side, 0.44, -0.03)
 
-	var eye_glow := _mesh(BoxMesh.new(), glow_mat, pivot)
-	(eye_glow.mesh as BoxMesh).size = Vector3(0.21, 0.014, 0.012)
-	eye_glow.position = Vector3(0, 0.46, -0.18)
-	_add_halo(pivot, Vector3(0, 0.46, -0.19), 0.42, accent, 0.45)
+	var band := _mesh(BoxMesh.new(), accent_mat, pivot)
+	(band.mesh as BoxMesh).size = Vector3(0.3, 0.045, 0.03)
+	band.position = Vector3(0, 0.525, -0.212)
+
+	for side in [-1.0, 1.0]:
+		var brow := _mesh(BoxMesh.new(), hair_mat, pivot)
+		(brow.mesh as BoxMesh).size = Vector3(0.09, 0.022, 0.02)
+		brow.position = Vector3(0.085 * side, 0.53, -0.21)
+		brow.rotation.z = 0.1 * side
+
+	for side in [-1.0, 1.0]:
+		var eye := _mesh(SphereMesh.new(), eye_mat, pivot)
+		(eye.mesh as SphereMesh).radius = 0.062
+		(eye.mesh as SphereMesh).height = 0.124
+		(eye.mesh as SphereMesh).radial_segments = 10
+		(eye.mesh as SphereMesh).rings = 5
+		eye.position = Vector3(0.082 * side, 0.465, -0.2)
+		eye.scale = Vector3(1.0, 1.25, 0.55)
+
+		var pupil := _mesh(SphereMesh.new(), hair_mat, pivot)
+		(pupil.mesh as SphereMesh).radius = 0.03
+		(pupil.mesh as SphereMesh).height = 0.06
+		(pupil.mesh as SphereMesh).radial_segments = 8
+		(pupil.mesh as SphereMesh).rings = 4
+		pupil.position = Vector3(0.082 * side, 0.465, -0.232)
+		pupil.scale = Vector3(1.0, 1.1, 0.5)
+
+		var glint := _mesh(SphereMesh.new(), eye_mat, pivot)
+		(glint.mesh as SphereMesh).radius = 0.012
+		(glint.mesh as SphereMesh).height = 0.024
+		(glint.mesh as SphereMesh).radial_segments = 6
+		(glint.mesh as SphereMesh).rings = 3
+		glint.position = Vector3(0.07 * side, 0.484, -0.252)
+
+	var nose := _mesh(SphereMesh.new(), skin_mat, pivot)
+	(nose.mesh as SphereMesh).radius = 0.038
+	(nose.mesh as SphereMesh).height = 0.076
+	(nose.mesh as SphereMesh).radial_segments = 8
+	(nose.mesh as SphereMesh).rings = 4
+	nose.position = Vector3(0, 0.425, -0.22)
+
+	var teeth := _mesh(BoxMesh.new(), eye_mat, pivot)
+	(teeth.mesh as BoxMesh).size = Vector3(0.062, 0.012, 0.012)
+	teeth.position = Vector3(0, 0.372, -0.216)
+
+	var mouth := _mesh(BoxMesh.new(), dark_mat, pivot)
+	(mouth.mesh as BoxMesh).size = Vector3(0.1, 0.026, 0.02)
+	mouth.position = Vector3(0, 0.362, -0.211)
+	for side in [-1.0, 1.0]:
+		var corner := _mesh(BoxMesh.new(), dark_mat, pivot)
+		(corner.mesh as BoxMesh).size = Vector3(0.032, 0.018, 0.018)
+		corner.position = Vector3(0.05 * side, 0.377, -0.214)
+		corner.rotation.z = 0.45 * side
 
 	for side in [-1.0, 1.0]:
 		var arm := Node3D.new()
-		arm.position = Vector3(0.27 * side, 0.19, 0)
+		arm.position = Vector3(0.235 * side, 0.18, 0)
 		pivot.add_child(arm)
-		var limb := _mesh(CapsuleMesh.new(), suit_mat, arm)
-		(limb.mesh as CapsuleMesh).radius = 0.058
-		(limb.mesh as CapsuleMesh).height = 0.36
-		limb.position = Vector3(0, -0.16, 0)
+		var sleeve := _mesh(CapsuleMesh.new(), suit_mat, arm)
+		(sleeve.mesh as CapsuleMesh).radius = 0.075
+		(sleeve.mesh as CapsuleMesh).height = 0.3
+		sleeve.position = Vector3(0, -0.13, 0)
 		var cuff := _mesh(BoxMesh.new(), accent_mat, arm)
-		(cuff.mesh as BoxMesh).size = Vector3(0.12, 0.04, 0.12)
-		cuff.position = Vector3(0, -0.3, 0)
+		(cuff.mesh as BoxMesh).size = Vector3(0.11, 0.03, 0.11)
+		cuff.position = Vector3(0, -0.255, 0)
+		var forearm := _mesh(CapsuleMesh.new(), skin_mat, arm)
+		(forearm.mesh as CapsuleMesh).radius = 0.06
+		(forearm.mesh as CapsuleMesh).height = 0.22
+		forearm.position = Vector3(0, -0.33, 0)
+		var wristband := _mesh(BoxMesh.new(), accent_mat, arm)
+		(wristband.mesh as BoxMesh).size = Vector3(0.1, 0.025, 0.1)
+		wristband.position = Vector3(0, -0.395, 0)
 		var hand := _mesh(SphereMesh.new(), skin_mat, arm)
-		(hand.mesh as SphereMesh).radius = 0.06
-		(hand.mesh as SphereMesh).height = 0.12
+		(hand.mesh as SphereMesh).radius = 0.073
+		(hand.mesh as SphereMesh).height = 0.146
 		(hand.mesh as SphereMesh).radial_segments = 8
 		(hand.mesh as SphereMesh).rings = 4
-		hand.position = Vector3(0, -0.36, 0)
+		hand.position = Vector3(0, -0.45, 0)
 		if side < 0.0:
 			arm_left = arm
 		else:
@@ -223,18 +338,36 @@ func _build_body() -> void:
 
 	for side in [-1.0, 1.0]:
 		var leg := Node3D.new()
-		leg.position = Vector3(0.13 * side, -0.2, -0.16 if side < 0.0 else 0.16)
+		# Appuis décalés avant/arrière pour une pose de carve crédible.
+		leg.position = Vector3(0.12 * side, -0.1, -0.12 if side < 0.0 else 0.12)
 		pivot.add_child(leg)
-		var limb := _mesh(CapsuleMesh.new(), suit_mat, leg)
-		(limb.mesh as CapsuleMesh).radius = 0.072
-		(limb.mesh as CapsuleMesh).height = 0.38
-		limb.position = Vector3(0, -0.17, 0)
-		var ankle := _mesh(BoxMesh.new(), accent_mat, leg)
-		(ankle.mesh as BoxMesh).size = Vector3(0.12, 0.035, 0.13)
-		ankle.position = Vector3(0, -0.31, 0)
-		var foot := _mesh(BoxMesh.new(), skin_mat, leg)
-		(foot.mesh as BoxMesh).size = Vector3(0.14, 0.08, 0.25)
-		foot.position = Vector3(0, -0.355, -0.04)
+		var shorts := _mesh(CapsuleMesh.new(), shorts_mat, leg)
+		(shorts.mesh as CapsuleMesh).radius = 0.105
+		(shorts.mesh as CapsuleMesh).height = 0.24
+		shorts.position = Vector3(0, -0.04, 0)
+		var shorts_hem := _mesh(BoxMesh.new(), accent_mat, leg)
+		(shorts_hem.mesh as BoxMesh).size = Vector3(0.17, 0.03, 0.17)
+		shorts_hem.position = Vector3(0, -0.155, 0)
+		var shin := _mesh(CapsuleMesh.new(), skin_mat, leg)
+		(shin.mesh as CapsuleMesh).radius = 0.065
+		(shin.mesh as CapsuleMesh).height = 0.22
+		shin.position = Vector3(0, -0.22, 0)
+		var sock := _mesh(BoxMesh.new(), eye_mat, leg)
+		(sock.mesh as BoxMesh).size = Vector3(0.11, 0.04, 0.12)
+		sock.position = Vector3(0, -0.315, 0)
+		var shoe := _mesh(BoxMesh.new(), shoe_mat, leg)
+		(shoe.mesh as BoxMesh).size = Vector3(0.17, 0.085, 0.3)
+		shoe.position = Vector3(0, -0.355, -0.04)
+		var toe := _mesh(BoxMesh.new(), visor_mat, leg)
+		(toe.mesh as BoxMesh).size = Vector3(0.13, 0.055, 0.09)
+		toe.position = Vector3(0, -0.36, -0.19)
+		var sole := _mesh(BoxMesh.new(), sole_mat, leg)
+		(sole.mesh as BoxMesh).size = Vector3(0.19, 0.045, 0.33)
+		sole.position = Vector3(0, -0.41, -0.045)
+		for i in 3:
+			var lace := _mesh(BoxMesh.new(), accent_mat, leg)
+			(lace.mesh as BoxMesh).size = Vector3(0.09, 0.012, 0.02)
+			lace.position = Vector3(0, -0.307, -0.02 + float(i) * 0.05)
 		if side < 0.0:
 			leg_left = leg
 		else:

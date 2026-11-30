@@ -1,5 +1,5 @@
 extends Node3D
-## Environnement de Neon Leap : océan au couchant, grande vague qui se referme,
+## Environnement de Shorebreak Surfers : océan au couchant, vague qui se referme,
 ## écume, îles lointaines, nuages et mouettes.
 
 const Palette = preload("res://scripts/palette.gd")

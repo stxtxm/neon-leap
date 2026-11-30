@@ -141,14 +141,14 @@ jobs:
         run: |
           mkdir -p build
           "$GODOT" --headless --path . --install-android-build-template \
-            --export-release "Android" "build/NeonLeap-${GITHUB_REF_NAME}.apk"
+            --export-release "Android" "build/ShorebreakSurfers-${GITHUB_REF_NAME}.apk"
 
       # Sur un tag la release contient déjà l'APK : pas de second envoi de 30 Mo.
       - name: Upload APK artifact
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         uses: actions/upload-artifact@v4
         with:
-          name: NeonLeap-APK
+          name: ShorebreakSurfers-APK
           path: build/*.apk
 
       - name: Publish GitHub release

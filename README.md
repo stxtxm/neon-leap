@@ -1,6 +1,6 @@
-# Neon Leap
+# Shorebreak Surfers
 
-Runner de surf 3D au couchant en portrait, fait avec Godot 4.7 pour Android.
+Runner de surf cartoon 3D au couchant en portrait, fait avec Godot 4.7 pour Android.
 
 ## Jouer
 
@@ -8,7 +8,7 @@ L'APK est publié automatiquement dans les [releases GitHub](../../releases) à 
 Au lancement, l'application vérifie la dernière release : un bandeau
 « INSTALLER vX.Y.Z » apparaît sur l'écran titre, télécharge l'APK, vérifie son
 empreinte SHA-256 puis ouvre l'installateur Android. La première fois, Android
-demande d'autoriser les installations depuis Neon Leap.
+demande d'autoriser les installations depuis Shorebreak Surfers.
 
 ## Commandes
 
@@ -34,7 +34,7 @@ export ANDROID_HOME="$PWD/tools/android-sdk"
 ./tools/build_android_plugin.sh
 mkdir -p build
 tools/godot --headless --path . --install-android-build-template \
-  --export-release "Android" build/NeonLeap-0.1.0.apk
+  --export-release "Android" build/ShorebreakSurfers-0.1.0.apk
 ```
 
 `version/code` doit augmenter à chaque release pour qu'Android accepte

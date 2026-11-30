@@ -1,12 +1,12 @@
 ; Engine configuration file.
-; NEON LEAP — runner de surf 3D portrait pour mobile.
+; SHOREBREAK SURFERS — runner de surf 3D portrait pour mobile.
 
 config_version=5
 
 [application]
 
-config/name="Neon Leap"
-config/description="Runner de surf 3D au couchant, taillé pour le mobile."
+config/name="Shorebreak Surfers"
+config/description="Shorebreak Surfers : runner de surf cartoon au couchant, taillé pour le mobile."
 config/version="0.1.0"
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")

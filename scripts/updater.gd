@@ -165,7 +165,7 @@ func begin_update() -> void:
 		return
 	_clean_updates()
 
-	_target_path = "%s/NeonLeap-%s.apk" % [UPDATE_DIR, latest_version.validate_filename()]
+	_target_path = "%s/ShorebreakSurfers-%s.apk" % [UPDATE_DIR, latest_version.validate_filename()]
 	downloaded_path = ""
 	_last_ratio = -1.0
 	state = State.DOWNLOADING
@@ -275,14 +275,14 @@ func _api_headers() -> PackedStringArray:
 	return PackedStringArray([
 		"Accept: application/vnd.github+json",
 		"X-GitHub-Api-Version: 2022-11-28",
-		"User-Agent: NeonLeap-Updater/%s" % current_version(),
+		"User-Agent: ShorebreakSurfers-Updater/%s" % current_version(),
 	])
 
 
 func _download_headers() -> PackedStringArray:
 	return PackedStringArray([
 		"Accept: application/octet-stream",
-		"User-Agent: NeonLeap-Updater/%s" % current_version(),
+		"User-Agent: ShorebreakSurfers-Updater/%s" % current_version(),
 	])
 
 

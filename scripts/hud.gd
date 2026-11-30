@@ -287,12 +287,12 @@ func _build_title() -> void:
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title_root.add_child(dim)
 
-	var top_label := _label("SUNSET // 2026", 16, Palette.MUTED, SEMI, 6)
+	var top_label := _label("PACIFIQUE // 2026", 16, Palette.MUTED, SEMI, 6)
 	top_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	top_label.add_theme_constant_override("outline_size", 4)
 	top_label.add_theme_color_override("font_outline_color", Color(0.01, 0.005, 0.03, 0.8))
 	title_root.add_child(top_label)
-	top_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	top_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	top_label.offset_top = 74
 	top_label.offset_bottom = 102
 
@@ -309,23 +309,28 @@ func _build_title() -> void:
 	column.add_theme_constant_override("separation", 4)
 	center.add_child(column)
 
-	var eyebrow := _label("SUNSET SURF", 19, Palette.CYAN, BOLD, 9)
+	var eyebrow := _label("SHOREBREAK", 46, Palette.CYAN, BOLD, 12)
 	eyebrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	eyebrow.add_theme_constant_override("outline_size", 6)
 	eyebrow.add_theme_color_override("font_outline_color", Color(0.01, 0.005, 0.03, 0.9))
 	column.add_child(eyebrow)
 
-	var neon_label := _label("NEON", 62, Palette.CYAN, BOLD, 18)
-	neon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	neon_label.add_theme_constant_override("outline_size", 8)
-	neon_label.add_theme_color_override("font_outline_color", Color(0.01, 0.006, 0.04, 0.95))
-	column.add_child(neon_label)
+	var brand_label := _label("SURFERS", 150, Palette.INK, BOLD, 10)
+	brand_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	brand_label.add_theme_constant_override("outline_size", 10)
+	brand_label.add_theme_color_override("font_outline_color", Color(0.01, 0.006, 0.04, 0.95))
+	column.add_child(brand_label)
 
-	var leap_label := _label("LEAP", 142, Palette.INK, BOLD, 10)
+	var leap_label := _label("SUNSET SESSION", 24, Palette.ORANGE, BOLD, 10)
 	leap_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	leap_label.add_theme_constant_override("outline_size", 16)
-	leap_label.add_theme_color_override("font_outline_color", Color(0.16, 0.75, 1.0, 0.62))
+	leap_label.add_theme_color_override("font_outline_color", Color(0.25, 0.12, 0.06, 0.62))
 	column.add_child(leap_label)
+
+	var title_gap := Control.new()
+	title_gap.custom_minimum_size = Vector2(0, 10)
+	title_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(title_gap)
 
 	var tagline := _label("GLISSE  ·  CARVE  ·  BARREL", 22, Palette.MUTED, SEMI, 5)
 	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

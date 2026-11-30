@@ -1,5 +1,6 @@
 extends Node3D
-## Chef d'orchestre de Neon Leap : relie monde, piste, le surfeur, audio, HUD et
+## Chef d'orchestre de Shorebreak Surfers : relie monde, piste, le surfeur,
+## l'audio, le HUD et
 ## sauvegarde, puis gère les états de jeu et les entrées tactiles/clavier.
 
 const World = preload("res://scripts/world.gd")

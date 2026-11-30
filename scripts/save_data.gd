@@ -1,7 +1,8 @@
 extends RefCounted
 ## Sauvegarde locale (records, runs, son) dans user://.
 
-const PATH := "user://neon_leap.cfg"
+const PATH := "user://shorebreak_surfers.cfg"
+const LEGACY_PATH := "user://neon_leap.cfg"
 
 
 static func defaults() -> Dictionary:
@@ -17,7 +18,12 @@ static func defaults() -> Dictionary:
 static func load_data(path: String = PATH) -> Dictionary:
 	var data := defaults()
 	var cfg := ConfigFile.new()
-	if cfg.load(path) != OK:
+	var source := path
+	# Reprise des records de l'ancienne identité Neon Leap.
+	if path == PATH and not FileAccess.file_exists(PATH) \
+			and FileAccess.file_exists(LEGACY_PATH):
+		source = LEGACY_PATH
+	if cfg.load(source) != OK:
 		return data
 	data["best_score"] = int(cfg.get_value("records", "best_score", 0))
 	data["best_distance"] = float(cfg.get_value("records", "best_distance", 0.0))

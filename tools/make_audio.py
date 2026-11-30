@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""NEON LEAP — procédures audio : une boucle synthwave et les SFX du runner.
+"""SHOREBREAK SURFERS — procédures audio : une boucle synthwave et les SFX du runner.
 
 Tout est synthétisé avec la bibliothèque standard (math, random, wave), sans
 dépendance externe. Le rendu dure une vingtaine de secondes sur un CPU normal.
