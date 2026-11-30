@@ -69,6 +69,7 @@ func _test_boot() -> void:
 	_expect(main.state == PLAYING, "reprise après pause")
 
 	main.free()
+	await process_frame
 
 
 func _test_runner() -> void:
@@ -164,6 +165,7 @@ func _test_run_loop() -> void:
 	_expect(main.hud.score_value.text != "", "score affiché dans le HUD")
 
 	main.free()
+	await process_frame
 
 
 func _test_save_data() -> void:
