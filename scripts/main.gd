@@ -1,0 +1,577 @@
+extends Node3D
+## Chef d'orchestre de Neon Leap : relie monde, piste, Nova, audio, HUD et
+## sauvegarde, puis gère les états de jeu et les entrées tactiles/clavier.
+
+const World = preload("res://scripts/world.gd")
+const Track = preload("res://scripts/track.gd")
+const Runner = preload("res://scripts/runner.gd")
+const Hud = preload("res://scripts/hud.gd")
+const AudioManager = preload("res://scripts/audio_manager.gd")
+const SaveData = preload("res://scripts/save_data.gd")
+const Palette = preload("res://scripts/palette.gd")
+
+enum State { TITLE, PLAYING, PAUSED, DEAD }
+
+const BASE_SPEED := 13.0
+const MAX_SPEED := 32.0
+const SPEED_PER_METER := 0.018
+const RUSH_SPEED := 1.36
+const RUSH_DURATION := 6.0
+const SECTOR_LENGTH := 420.0
+const START_HINT := "TAP = SAUT · SWIPE = VOIE · BAS = GLISSER"
+const TAP_MAX := 36.0
+const COIN_BASE := 25
+const NEAR_MISS_SCORE := 20
+
+var state := State.TITLE
+var distance := 0.0
+var speed := BASE_SPEED
+var score := 0
+var bonus_score := 0
+var coins := 0
+var combo := 0
+var best_combo := 0
+var combo_timer := 0.0
+var rush_charge := 0.0
+var rush_time := 0.0
+var sector := 0
+var best_score := 0
+var muted := false
+var data: Dictionary = {}
+var run_record := false
+var over_shown := false
+var over_delay := 0.0
+var elapsed := 0.0
+var shake := 0.0
+
+var world: Node3D
+var track: Node3D
+var runner: Node3D
+var hud: CanvasLayer
+var audio: Node
+var camera_rig: Node3D
+var camera: Camera3D
+
+var touch_start := Vector2.ZERO
+var touch_active := false
+var touch_index := -1
+
+var _rush_shown := -1.0
+var _rush_active_shown := false
+
+
+func _ready() -> void:
+	world = World.new()
+	world.name = "World"
+	add_child(world)
+
+	track = Track.new()
+	track.name = "Track"
+	add_child(track)
+
+	runner = Runner.new()
+	runner.name = "Runner"
+	add_child(runner)
+
+	_build_camera()
+
+	audio = AudioManager.new()
+	audio.name = "Audio"
+	add_child(audio)
+
+	hud = Hud.new()
+	hud.name = "HUD"
+	add_child(hud)
+	_connect_hud()
+
+	runner.jumped.connect(_on_jumped)
+	runner.landed.connect(_on_landed)
+	runner.died.connect(_on_died)
+
+	data = SaveData.load_data()
+	best_score = int(data.get("best_score", 0))
+	muted = bool(data.get("muted", false))
+	audio.set_muted(muted)
+	hud.set_muted(muted)
+
+	_enter_title()
+
+
+func _connect_hud() -> void:
+	hud.play_pressed.connect(start_game)
+	hud.retry_pressed.connect(start_game)
+	hud.menu_pressed.connect(_go_menu)
+	hud.pause_pressed.connect(_pause_game)
+	hud.resume_pressed.connect(_resume_game)
+	hud.mute_pressed.connect(_toggle_mute)
+
+
+func _build_camera() -> void:
+	camera_rig = Node3D.new()
+	camera_rig.name = "CameraRig"
+	add_child(camera_rig)
+
+	camera = Camera3D.new()
+	camera.name = "Camera"
+	camera.fov = 64.0
+	camera.near = 0.08
+	camera.far = 420.0
+	camera_rig.add_child(camera)
+	camera.current = true
+
+	camera_rig.position = Vector3(0, 4.15, 7.4)
+	camera_rig.look_at(Vector3(0, 1.15, -13.0), Vector3.UP)
+
+
+# ---------------------------------------------------------------- boucle
+
+
+func _process(delta: float) -> void:
+	elapsed += delta
+	shake = maxf(0.0, shake - delta * 2.2)
+
+	match state:
+		State.TITLE:
+			runner.tick(delta, true, 0.0)
+			world.update_focus(runner.position.z)
+		State.PLAYING:
+			_process_playing(delta)
+		State.PAUSED:
+			pass
+		State.DEAD:
+			runner.tick(delta, false, 0.0)
+			world.update_focus(runner.position.z)
+			if not over_shown:
+				over_delay -= delta
+				if over_delay <= 0.0:
+					_show_game_over()
+
+	_update_camera(delta)
+
+
+func _process_playing(delta: float) -> void:
+	var target_speed := minf(MAX_SPEED, BASE_SPEED + distance * SPEED_PER_METER)
+
+	if rush_time > 0.0:
+		rush_time = maxf(0.0, rush_time - delta)
+		rush_charge = 100.0 * rush_time / RUSH_DURATION
+		speed = target_speed * RUSH_SPEED
+		if rush_time <= 0.0:
+			_end_rush()
+	else:
+		speed = target_speed
+		if rush_charge >= 100.0:
+			_start_rush()
+			speed = target_speed * RUSH_SPEED
+
+	var step := speed * delta
+	distance += step
+	runner.position.z = -distance
+	runner.tick(delta, track.has_floor(distance), speed)
+	track.ensure_ahead(distance)
+	world.update_focus(runner.position.z)
+
+	if combo_timer > 0.0:
+		combo_timer = maxf(0.0, combo_timer - delta)
+		if combo_timer <= 0.0 and combo > 0:
+			combo = 0
+			hud.set_combo(0)
+
+	_check_coins(step)
+	if _check_collision():
+		return
+	_check_near_miss()
+
+	if runner.y < -6.0:
+		_die("fall")
+		return
+
+	_update_sector()
+	score = int(distance * 10.0) + bonus_score
+	hud.set_score(score)
+	hud.set_distance(distance)
+	hud.set_speed_fx(_speed_intensity())
+	_update_rush_hud()
+
+
+func _update_camera(delta: float) -> void:
+	var base_z := 7.4
+	var base_y := 4.15
+	var target_x: float = runner.x * 0.48
+
+	if state == State.TITLE:
+		base_z += sin(elapsed * 0.4) * 0.35
+		base_y += sin(elapsed * 0.63) * 0.1
+		target_x += sin(elapsed * 0.22) * 0.3
+
+	camera_rig.position.z = -distance + base_z
+	camera_rig.position.x = lerpf(camera_rig.position.x, target_x, minf(1.0, delta * 8.0))
+	camera_rig.position.y = lerpf(camera_rig.position.y, base_y, minf(1.0, delta * 8.0))
+
+	var look_y := 1.15
+	if state == State.PLAYING:
+		look_y += float(runner.y) * 0.22
+	camera_rig.look_at(Vector3(float(runner.x) * 0.35, look_y, -distance - 13.0), Vector3.UP)
+
+	var target_fov := 64.0
+	if state == State.PLAYING:
+		target_fov += _speed_intensity() * 9.0
+		if rush_time > 0.0:
+			target_fov += 5.0
+	camera.fov = lerpf(camera.fov, target_fov, minf(1.0, delta * 2.5))
+
+	var s := shake * shake
+	camera.h_offset = sin(elapsed * 57.0) * s * 0.32
+	camera.v_offset = cos(elapsed * 43.0) * s * 0.26
+
+
+# ---------------------------------------------------------------- états
+
+
+func _enter_title() -> void:
+	state = State.TITLE
+	over_shown = false
+	_reset_run()
+	hud.show_title(best_score)
+	hud.set_best(best_score)
+	audio.duck_music(false)
+
+
+func start_game() -> void:
+	if state == State.PLAYING:
+		return
+	audio.play_sfx("ui", 1.0, -7.0)
+	_reset_run()
+	state = State.PLAYING
+	hud.show_hud()
+	hud.set_hint(START_HINT, 4.5)
+	hud.set_best(best_score)
+	hud.announce("GO", Palette.CYAN)
+	hud.flash(Palette.CYAN, 0.12, 0.35)
+	audio.duck_music(false)
+
+
+func _reset_run() -> void:
+	distance = 0.0
+	speed = BASE_SPEED
+	score = 0
+	bonus_score = 0
+	coins = 0
+	combo = 0
+	best_combo = 0
+	combo_timer = 0.0
+	rush_charge = 0.0
+	rush_time = 0.0
+	sector = 0
+	over_shown = false
+	over_delay = 0.0
+	shake = 0.0
+	touch_active = false
+	_rush_shown = 0.0
+	_rush_active_shown = false
+
+	track.reset()
+	runner.reset()
+	runner.position.z = 0.0
+	_apply_accent(0)
+	world.update_focus(0.0)
+
+	hud.set_score(0)
+	hud.set_distance(0.0)
+	hud.set_coins(0)
+	hud.set_combo(0)
+	hud.set_rush(0.0, false)
+	hud.set_speed_fx(0.0)
+
+
+func _pause_game() -> void:
+	if state != State.PLAYING:
+		return
+	state = State.PAUSED
+	hud.show_pause()
+	hud.set_speed_fx(0.0)
+	audio.duck_music(true)
+	audio.play_sfx("ui", 0.9, -8.0)
+
+
+func _resume_game() -> void:
+	if state != State.PAUSED:
+		return
+	state = State.PLAYING
+	hud.hide_pause()
+	audio.duck_music(false)
+	audio.play_sfx("ui", 1.05, -8.0)
+
+
+func _go_menu() -> void:
+	audio.play_sfx("ui", 0.9, -8.0)
+	audio.duck_music(false)
+	_enter_title()
+
+
+func _die(kind: String) -> void:
+	if state != State.PLAYING:
+		return
+	speed = 0.0
+	runner.die(kind)
+
+
+func _on_died(_kind: String) -> void:
+	state = State.DEAD
+	over_delay = 0.7
+	over_shown = false
+	shake = 1.0
+	_end_rush()
+	hud.set_speed_fx(0.0)
+	hud.flash(Palette.MAGENTA, 0.6, 0.75)
+	audio.duck_music(true)
+	audio.play_sfx("hit", 1.0, -2.0)
+
+	run_record = SaveData.record(data, score, distance, best_combo)
+	best_score = int(data.get("best_score", best_score))
+
+
+func _show_game_over() -> void:
+	over_shown = true
+	hud.show_game_over({
+		"score": score,
+		"best": best_score,
+		"distance": distance,
+		"coins": coins,
+		"combo": best_combo,
+	}, run_record)
+	if run_record:
+		audio.play_sfx("record", 1.0, -3.0)
+
+
+func _toggle_mute() -> void:
+	muted = not muted
+	if not muted:
+		audio.play_sfx("ui", 1.0, -8.0)
+	audio.set_muted(muted)
+	hud.set_muted(muted)
+	data["muted"] = muted
+	SaveData.write_data(data)
+
+
+# ---------------------------------------------------------------- course
+
+
+func _check_coins(step: float) -> void:
+	var top: float = runner.y + (0.6 if runner.sliding else 1.28)
+	var reach := maxf(0.9, step + 0.4)
+
+	for coin in track.coins:
+		if bool(coin["taken"]):
+			continue
+		var d := float(coin["d"])
+		if absf(d - distance) > reach:
+			continue
+		if absf(float(coin["x"]) - runner.x) > 0.82:
+			continue
+		var coin_y := float(coin["base_y"])
+		if coin_y < runner.y - 0.25 or coin_y > top + 0.35:
+			continue
+
+		coin["taken"] = true
+		var node: Node3D = coin["node"]
+		if is_instance_valid(node):
+			node.visible = false
+
+		coins += 1
+		combo += 1
+		best_combo = maxi(best_combo, combo)
+		combo_timer = 3.2
+		var gain := COIN_BASE * mini(combo, 12)
+		if rush_time > 0.0:
+			gain = int(gain * 1.5)
+		bonus_score += gain
+		if rush_time <= 0.0:
+			rush_charge = minf(100.0, rush_charge + 5.0)
+
+		hud.set_coins(coins)
+		hud.set_combo(combo)
+		audio.play_sfx("coin", 1.0 + minf(float(combo), 14.0) * 0.022, -6.0)
+		if combo > 1 and combo % 10 == 0:
+			hud.announce("COMBO ×%d" % combo, Palette.GOLD)
+
+
+func _check_collision() -> bool:
+	var hit: Dictionary = track.check_hit(runner.hitbox(), distance)
+	if hit.is_empty():
+		return false
+	_die("hit")
+	return true
+
+
+func _check_near_miss() -> void:
+	for obstacle in track.obstacles:
+		if bool(obstacle["passed"]):
+			continue
+		if float(obstacle["d"]) > distance - 0.1:
+			continue
+		obstacle["passed"] = true
+		if not runner.alive:
+			continue
+		if absf(runner.x - float(obstacle["x"])) >= 1.25:
+			continue
+		bonus_score += NEAR_MISS_SCORE
+		if rush_time <= 0.0:
+			rush_charge = minf(100.0, rush_charge + 3.0)
+		hud.flash(Palette.CYAN, 0.05, 0.22)
+
+
+func _update_sector() -> void:
+	var next_sector := int(distance / SECTOR_LENGTH)
+	if next_sector == sector:
+		return
+	sector = next_sector
+	_apply_accent(sector)
+	var color := Palette.accent_for(sector)
+	hud.announce("SECTEUR %02d" % (sector + 1), color)
+	hud.flash(color, 0.16, 0.5)
+
+
+func _apply_accent(index: int) -> void:
+	var color := Palette.accent_for(index)
+	track.set_sector(index)
+	world.set_accent(color)
+	runner.set_accent(color)
+	hud.set_accent(color)
+
+
+func _start_rush() -> void:
+	rush_time = RUSH_DURATION
+	rush_charge = 100.0
+	runner.set_rush(true)
+	hud.set_rush(100.0, true)
+	hud.announce("SURGE", Palette.GOLD)
+	hud.flash(Palette.GOLD, 0.22, 0.5)
+	audio.play_sfx("rush", 1.0, -3.0)
+	shake = maxf(shake, 0.35)
+	_rush_shown = 100.0
+	_rush_active_shown = true
+
+
+func _end_rush() -> void:
+	rush_time = 0.0
+	rush_charge = 0.0
+	runner.set_rush(false)
+	hud.set_rush(0.0, false)
+	_rush_shown = 0.0
+	_rush_active_shown = false
+
+
+func _update_rush_hud() -> void:
+	var display := 100.0 if rush_time > 0.0 else rush_charge
+	var active := rush_time > 0.0
+	if active == _rush_active_shown and absf(display - _rush_shown) < 0.5:
+		return
+	hud.set_rush(display, active)
+	_rush_shown = display
+	_rush_active_shown = active
+
+
+func _speed_intensity() -> float:
+	var max_rush_speed := MAX_SPEED * RUSH_SPEED
+	return clampf((speed - BASE_SPEED) / (max_rush_speed - BASE_SPEED), 0.0, 1.0)
+
+
+func _on_jumped(kind: int) -> void:
+	if kind == 2:
+		audio.play_sfx("double_jump", 1.0, -5.0)
+	else:
+		audio.play_sfx("jump", 1.0, -5.0)
+
+
+func _on_landed(force: float, dive: bool) -> void:
+	audio.play_sfx("land", 0.92 + force * 0.1, -10.0 + force * 4.0)
+	shake = maxf(shake, force * (0.4 if dive else 0.26))
+
+
+# ---------------------------------------------------------------- entrées
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		if touch.pressed:
+			_begin_pointer(touch.index, touch.position)
+		else:
+			_end_pointer(touch.index, touch.position)
+	elif event is InputEventMouseButton:
+		var mouse := event as InputEventMouseButton
+		if mouse.button_index == MOUSE_BUTTON_LEFT:
+			if mouse.pressed:
+				_begin_pointer(-1, mouse.position)
+			else:
+				_end_pointer(-1, mouse.position)
+	elif event is InputEventKey:
+		var key := event as InputEventKey
+		if key.pressed and not key.echo:
+			_handle_key(key)
+
+
+func _begin_pointer(index: int, at: Vector2) -> void:
+	if state != State.PLAYING or touch_active:
+		return
+	touch_active = true
+	touch_index = index
+	touch_start = at
+
+
+func _end_pointer(index: int, at: Vector2) -> void:
+	if not touch_active or index != touch_index:
+		return
+	touch_active = false
+	touch_index = -1
+	if state != State.PLAYING:
+		return
+
+	var drag := at - touch_start
+	if drag.length() < TAP_MAX:
+		runner.request_jump()
+		return
+	if absf(drag.x) > absf(drag.y):
+		runner.request_lane(1 if drag.x > 0.0 else -1)
+	elif drag.y > 0.0:
+		if runner.request_slide():
+			audio.play_sfx("slide", 0.95, -7.0)
+	else:
+		runner.request_jump()
+
+
+func _handle_key(event: InputEventKey) -> void:
+	var key := event.keycode
+	if key == KEY_ESCAPE or key == KEY_P or event.is_action_pressed("ui_cancel"):
+		if state == State.PLAYING:
+			_pause_game()
+		elif state == State.PAUSED:
+			_resume_game()
+		return
+
+	if event.is_action_pressed("ui_accept"):
+		match state:
+			State.TITLE:
+				start_game()
+			State.PLAYING:
+				runner.request_jump()
+			State.PAUSED:
+				_resume_game()
+			State.DEAD:
+				if over_shown:
+					start_game()
+		return
+
+	if state != State.PLAYING:
+		return
+
+	if event.is_action_pressed("ui_left"):
+		runner.request_lane(-1)
+	elif event.is_action_pressed("ui_right"):
+		runner.request_lane(1)
+	elif event.is_action_pressed("ui_up"):
+		runner.request_jump()
+	elif event.is_action_pressed("ui_down"):
+		if runner.request_slide():
+			audio.play_sfx("slide", 0.95, -7.0)

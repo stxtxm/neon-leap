@@ -1,0 +1,9 @@
+.godot/
+build/
+captures/
+tools/godot
+tools/jdk/
+tools/android-sdk/
+tools/downloads/
+signing/*.keystore
+*.tmp
