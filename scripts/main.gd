@@ -8,6 +8,7 @@ const Runner = preload("res://scripts/runner.gd")
 const Hud = preload("res://scripts/hud.gd")
 const AudioManager = preload("res://scripts/audio_manager.gd")
 const SaveData = preload("res://scripts/save_data.gd")
+const Updater = preload("res://scripts/updater.gd")
 const Palette = preload("res://scripts/palette.gd")
 
 enum State { TITLE, PLAYING, PAUSED, DEAD }
@@ -48,6 +49,7 @@ var world: Node3D
 var track: Node3D
 var runner: Node3D
 var hud: CanvasLayer
+var updater: Node
 var audio: Node
 var camera_rig: Node3D
 var camera: Camera3D
@@ -84,6 +86,11 @@ func _ready() -> void:
 	add_child(hud)
 	_connect_hud()
 
+	updater = Updater.new()
+	updater.name = "Updater"
+	add_child(updater)
+	_connect_updater()
+
 	runner.jumped.connect(_on_jumped)
 	runner.landed.connect(_on_landed)
 	runner.died.connect(_on_died)
@@ -95,6 +102,7 @@ func _ready() -> void:
 	hud.set_muted(muted)
 
 	_enter_title()
+	updater.check_for_update()
 
 
 func _connect_hud() -> void:
@@ -104,6 +112,18 @@ func _connect_hud() -> void:
 	hud.pause_pressed.connect(_pause_game)
 	hud.resume_pressed.connect(_resume_game)
 	hud.mute_pressed.connect(_toggle_mute)
+	hud.update_pressed.connect(_on_update_pressed)
+
+
+func _connect_updater() -> void:
+	updater.update_available.connect(_on_update_available)
+	updater.download_started.connect(_on_update_download_started)
+	updater.download_progress.connect(_on_update_progress)
+	updater.download_ready.connect(_on_update_download_ready)
+	updater.install_permission_required.connect(_on_update_permission_required)
+	updater.install_launched.connect(_on_update_install_launched)
+	updater.install_cancelled.connect(_on_update_install_cancelled)
+	updater.failed.connect(_on_update_failed)
 
 
 func _build_camera() -> void:
@@ -352,6 +372,46 @@ func _toggle_mute() -> void:
 	hud.set_muted(muted)
 	data["muted"] = muted
 	SaveData.write_data(data)
+
+
+# ---------------------------------------------------------------- mises à jour
+
+
+func _on_update_pressed() -> void:
+	audio.play_sfx("ui", 1.0, -7.0)
+	updater.begin_update()
+
+
+func _on_update_available(version: String) -> void:
+	hud.show_update(version)
+
+
+func _on_update_download_started() -> void:
+	hud.set_update_downloading()
+
+
+func _on_update_progress(ratio: float) -> void:
+	hud.set_update_progress(ratio)
+
+
+func _on_update_download_ready() -> void:
+	hud.set_update_ready("PRÊT · OUVERTURE DE L'INSTALLATEUR")
+
+
+func _on_update_permission_required() -> void:
+	hud.set_update_ready("AUTORISEZ LES INSTALLATIONS, PUIS RÉESSAYEZ", Palette.GOLD)
+
+
+func _on_update_install_launched() -> void:
+	hud.set_update_installing()
+
+
+func _on_update_install_cancelled() -> void:
+	hud.set_update_ready("INSTALLATION ANNULÉE", Palette.MUTED)
+
+
+func _on_update_failed(message: String) -> void:
+	hud.set_update_ready(message, Palette.MAGENTA)
 
 
 # ---------------------------------------------------------------- course

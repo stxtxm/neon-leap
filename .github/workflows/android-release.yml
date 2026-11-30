@@ -29,7 +29,7 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           SDKMANAGER=$(ls -d "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager | tail -1)
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "build-tools;35.0.0" "platforms;android-35"
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "build-tools;36.1.0" "platforms;android-36"
 
       - name: Install Godot 4.7.2
         run: |
@@ -56,6 +56,9 @@ jobs:
           export/android/java_sdk_path = "$JAVA_HOME"
           EOF
 
+      - name: Build updater plugin
+        run: ./tools/build_android_plugin.sh
+
       - name: Configure signing
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -63,6 +66,22 @@ jobs:
           mkdir -p signing
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > signing/neon-leap-debug.keystore
           sed -i "s#/home/timo/dev/neon-leap#$GITHUB_WORKSPACE#g" export_presets.cfg
+
+      - name: Set version from tag
+        run: |
+          if [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            MAJOR="${BASH_REMATCH[1]}"
+            MINOR="${BASH_REMATCH[2]}"
+            PATCH="${BASH_REMATCH[3]}"
+            VERSION="$MAJOR.$MINOR.$PATCH"
+            CODE=$((10#$MAJOR * 10000 + 10#$MINOR * 100 + 10#$PATCH))
+            sed -i "s#^config/version=.*#config/version=\"$VERSION\"#" project.godot
+            sed -i "s#^version/code=.*#version/code=$CODE#" export_presets.cfg
+            sed -i "s#^version/name=.*#version/name=\"$VERSION\"#" export_presets.cfg
+            echo "Version $VERSION (code $CODE)"
+          else
+            echo "Pas de tag vX.Y.Z : version du projet conservée."
+          fi
 
       - name: Run smoke tests
         env:
@@ -72,7 +91,7 @@ jobs:
       - name: Export APK
         run: |
           mkdir -p build
-          ./godot --headless --path . --export-release "Android" "build/NeonLeap-${GITHUB_REF_NAME}.apk"
+          ./godot --headless --path . --install-android-build-template --export-release "Android" "build/NeonLeap-${GITHUB_REF_NAME}.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

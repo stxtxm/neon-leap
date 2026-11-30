@@ -7,6 +7,7 @@ signal menu_pressed
 signal pause_pressed
 signal resume_pressed
 signal mute_pressed
+signal update_pressed
 
 const Palette = preload("res://scripts/palette.gd")
 const BOLD = preload("res://fonts/Rajdhani-Bold.ttf")
@@ -40,6 +41,10 @@ var over_distance: Label
 var over_coins: Label
 var over_combo: Label
 var mute_buttons: Array[Button] = []
+var update_root: VBoxContainer
+var update_status: Label
+var update_bar: ProgressBar
+var update_button: Button
 
 var vignette_material: ShaderMaterial
 var speed_material: ShaderMaterial
@@ -394,9 +399,50 @@ func _build_title() -> void:
 	mute_buttons.append(mute)
 	footer.add_child(mute)
 
-	var version := _label("v0.1 · 120 FPS READY", 14, Palette.DIM, MEDIUM, 2)
+	var version_text := str(ProjectSettings.get_setting("application/config/version", "0.1.0"))
+	var version := _label("v%s · 120 FPS READY" % version_text, 14, Palette.DIM, MEDIUM, 2)
 	version.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	footer.add_child(version)
+
+	update_root = VBoxContainer.new()
+	update_root.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	update_root.offset_left = 150
+	update_root.offset_right = -150
+	update_root.offset_top = -208
+	update_root.offset_bottom = -82
+	update_root.add_theme_constant_override("separation", 6)
+	update_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	update_root.visible = false
+	title_root.add_child(update_root)
+
+	update_status = _label("MISE À JOUR DISPONIBLE", 13, Palette.CYAN, SEMI, 6)
+	update_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	update_status.add_theme_constant_override("outline_size", 4)
+	update_status.add_theme_color_override("font_outline_color", Color(0.01, 0.005, 0.03, 0.85))
+	update_root.add_child(update_status)
+
+	update_button = _button("INSTALLER", 22, Vector2(0, 56), true)
+	update_button.pressed.connect(func() -> void: update_pressed.emit())
+	update_root.add_child(update_button)
+
+	update_bar = ProgressBar.new()
+	update_bar.min_value = 0
+	update_bar.max_value = 100
+	update_bar.show_percentage = false
+	update_bar.custom_minimum_size = Vector2(0, 8)
+	update_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	update_bar.visible = false
+	var update_bg := StyleBoxFlat.new()
+	update_bg.bg_color = Color(0.02, 0.012, 0.05, 0.85)
+	update_bg.border_color = Color(0.35, 0.3, 0.55, 0.55)
+	update_bg.set_border_width_all(1)
+	update_bg.set_corner_radius_all(4)
+	var update_fill := StyleBoxFlat.new()
+	update_fill.bg_color = Palette.CYAN
+	update_fill.set_corner_radius_all(4)
+	update_bar.add_theme_stylebox_override("background", update_bg)
+	update_bar.add_theme_stylebox_override("fill", update_fill)
+	update_root.add_child(update_bar)
 
 
 func _build_pause() -> void:
@@ -709,6 +755,67 @@ func set_muted(muted: bool) -> void:
 			button.text = "SON : OFF" if muted else "SON : ON"
 			button.add_theme_color_override("font_color",
 				Palette.DIM if muted else Palette.INK)
+
+
+func show_update(version: String) -> void:
+	if update_root == null:
+		return
+	update_root.visible = true
+	update_bar.visible = false
+	update_button.disabled = false
+	update_button.text = "INSTALLER v%s" % version
+	set_update_message("MISE À JOUR DISPONIBLE", Palette.CYAN)
+
+
+func hide_update() -> void:
+	if update_root != null:
+		update_root.visible = false
+
+
+func set_update_downloading() -> void:
+	if update_root == null:
+		return
+	update_root.visible = true
+	update_bar.visible = true
+	update_bar.value = 0.0
+	update_button.disabled = true
+	update_button.text = "TÉLÉCHARGEMENT…"
+	set_update_message("TÉLÉCHARGEMENT 0 %", Palette.CYAN)
+
+
+func set_update_progress(ratio: float) -> void:
+	if update_bar == null:
+		return
+	var percent := int(round(clampf(ratio, 0.0, 1.0) * 100.0))
+	update_bar.value = percent
+	set_update_message("TÉLÉCHARGEMENT %d %%" % percent, Palette.CYAN)
+
+
+func set_update_ready(message := "PRÊT À INSTALLER", color: Color = Palette.CYAN) -> void:
+	if update_root == null:
+		return
+	update_root.visible = true
+	update_bar.visible = false
+	update_button.disabled = false
+	update_button.text = "INSTALLER"
+	set_update_message(message, color)
+
+
+func set_update_installing() -> void:
+	if update_root == null:
+		return
+	update_root.visible = true
+	update_bar.visible = false
+	update_button.disabled = true
+	update_button.text = "INSTALLATION…"
+	set_update_message("CONFIRMEZ DANS ANDROID", Palette.GOLD)
+
+
+func set_update_message(text: String, color: Color = Palette.CYAN) -> void:
+	if update_status == null:
+		return
+	update_status.text = text
+	update_status.add_theme_color_override("font_color", color)
 
 
 # ---------------------------------------------------------------- fabriques

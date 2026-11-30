@@ -5,28 +5,56 @@ Runner-jumper 3D néon en portrait, fait avec Godot 4.7 pour Android.
 ## Jouer
 
 L'APK est publié automatiquement dans les [releases GitHub](../../releases) à chaque tag `v*`.
+Au lancement, l'application vérifie la dernière release : un bandeau
+« INSTALLER vX.Y.Z » apparaît sur l'écran titre, télécharge l'APK, vérifie son
+empreinte SHA-256 puis ouvre l'installateur Android. La première fois, Android
+demande d'autoriser les installations depuis Neon Leap.
 
 ## Commandes
 
 - `./run.sh` — lance le jeu en fenêtré.
-- `./test.sh` — smoke test headless (52 vérifications).
+- `./test.sh` — smoke test headless.
+- `./tools/build_android_plugin.sh` — reconstruit l'AAR du updater Android.
 
 Le binaire Godot est cherché dans `tools/godot`, puis dans `../aube-fracturee/tools/godot`. On peut aussi le fournir via `GODOT=/chemin/vers/godot`.
 
 ## Build Android local
 
-Prérequis : JDK 17, SDK Android (`platform-tools`, `build-tools;35.0.0`, `platforms;android-35`) et les templates d'export Godot 4.7.2.
+Prérequis : JDK 17, SDK Android (`platform-tools`, `build-tools;36.1.0`,
+`platforms;android-36`) et les templates d'export Godot 4.7.2.
+
+L'export utilise Gradle à cause du plugin Android du updater. Le build template
+doit être installé une fois ; l'AAR est versionné, mais
+`./tools/build_android_plugin.sh` le régénère après toute modification du code
+Java.
 
 ```bash
 export JAVA_HOME="$PWD/tools/jdk"
 export ANDROID_HOME="$PWD/tools/android-sdk"
+./tools/build_android_plugin.sh
 mkdir -p build
-tools/godot --headless --path . --export-release "Android" build/NeonLeap-0.1.0.apk
+tools/godot --headless --path . --install-android-build-template \
+  --export-release "Android" build/NeonLeap-0.1.0.apk
 ```
 
-La CI `.github/workflows/android-release.yml` construit l'APK, lance les tests et attache l'APK à la release GitHub lors d'un push de tag :
+`version/code` doit augmenter à chaque release pour qu'Android accepte
+l'installation par-dessus l'ancienne version. La CI le calcule depuis le tag
+(`v1.2.3` → code `10203`) et met aussi à jour `application/config/version`.
+
+La CI `.github/workflows/android-release.yml` construit l'APK, lance les tests et
+l'attache à la release GitHub lors d'un push de tag :
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.2.0
+git push origin v0.2.0
 ```
+
+## Mise à jour in-app
+
+- `scripts/updater.gd` interroge `releases/latest`, compare les versions,
+  télécharge l'APK dans `user://updates` et vérifie le `digest` SHA-256 fourni par
+  GitHub.
+- `android/updater-plugin` contient le plugin Godot Android : permission
+  `REQUEST_INSTALL_PACKAGES`, provider `content://` en lecture seule et ouverture
+  de l'installateur système.
+- `addons/neon_leap_updater` expose l'AAR à l'export Godot.

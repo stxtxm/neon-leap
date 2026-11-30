@@ -1,5 +1,6 @@
 .godot/
 build/
+android/build/
 captures/
 tools/godot
 tools/jdk/

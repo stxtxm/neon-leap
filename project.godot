@@ -41,6 +41,10 @@ lights_and_shadows/directional_shadow/soft_shadow_filter_quality=1
 
 theme/default_font_multichannel_signed_distance_field=true
 
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/neon_leap_updater/plugin.cfg")
+
 [input_devices]
 
 pointing/emulate_touch_from_mouse=false

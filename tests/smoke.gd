@@ -6,6 +6,7 @@ extends SceneTree
 const MAIN_SCENE := preload("res://scenes/Main.tscn")
 const Palette = preload("res://scripts/palette.gd")
 const SaveData = preload("res://scripts/save_data.gd")
+const Updater = preload("res://scripts/updater.gd")
 
 # Miroir de l'enum State de main.gd (TITLE, PLAYING, PAUSED, DEAD).
 const TITLE := 0
@@ -26,6 +27,7 @@ func _run() -> void:
 	await _test_track()
 	await _test_run_loop()
 	_test_save_data()
+	_test_updater()
 
 	if failures == 0:
 		print("SMOKE OK — %d vérifications" % checks)
@@ -53,6 +55,7 @@ func _test_boot() -> void:
 	_expect(main.track != null, "piste instanciée")
 	_expect(main.runner != null, "coureur instancié")
 	_expect(main.hud != null, "HUD instancié")
+	_expect(main.updater != null, "updater instancié")
 	_expect(main.audio != null, "audio instancié")
 	_expect(main.camera != null and main.camera.current, "caméra active")
 	_expect(main.state == TITLE, "démarrage sur l'écran titre")
@@ -60,6 +63,13 @@ func _test_boot() -> void:
 
 	main._enter_title()
 	_expect(main.hud.title_root.visible, "écran titre visible")
+	main.hud.show_update("9.9.9")
+	_expect(main.hud.update_root.visible, "bandeau de mise à jour affiché")
+	_expect("9.9.9" in main.hud.update_button.text, "version affichée sur le bouton")
+	main.hud.set_update_progress(0.5)
+	_expect(absf(main.hud.update_bar.value - 50.0) < 0.1, "progression de mise à jour affichée")
+	main.hud.hide_update()
+	_expect(not main.hud.update_root.visible, "bandeau de mise à jour masqué")
 	main.start_game()
 	_expect(main.state == PLAYING, "partie lancée")
 	_expect(main.hud.hud_root.visible, "HUD de course visible")
@@ -188,3 +198,20 @@ func _test_save_data() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	_expect(not FileAccess.file_exists(path), "fichier de test nettoyé")
 	_expect(Palette.accent_for(0) == Palette.CYAN, "palette du secteur 1")
+
+
+func _test_updater() -> void:
+	print("[mises à jour]")
+	_expect(Updater.normalize_version("v1.2.3") == "1.2.3", "tag de release normalisé")
+	_expect(Updater.is_newer("0.2.0", "0.1.0"), "version plus récente détectée")
+	_expect(Updater.is_newer("0.10.0", "0.9.9"), "comparaison numérique des versions")
+	_expect(not Updater.is_newer("0.1.0", "0.1.0"), "version identique ignorée")
+	_expect(not Updater.is_newer("0.0.9", "0.1.0"), "version plus ancienne ignorée")
+
+	var assets := [
+		{"name": "checksums.txt", "state": "uploaded", "browser_download_url": "x"},
+		{"name": "NeonLeap-v0.2.0.apk", "state": "uploaded", "browser_download_url": "y", "digest": "sha256:abc"},
+	]
+	var asset: Dictionary = Updater.pick_apk_asset(assets)
+	_expect(str(asset.get("browser_download_url", "")) == "y", "APK choisi parmi les assets")
+	_expect(Updater.pick_apk_asset([{"name": "notes.txt"}]).is_empty(), "absence d'APK gérée")
