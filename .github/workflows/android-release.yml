@@ -9,10 +9,16 @@ on:
 permissions:
   contents: write
 
+env:
+  GODOT_RELEASE: "4.7.2-stable"
+  GODOT_TEMPLATES: "4.7.2.stable"
+
 jobs:
   build:
     name: Build and release APK
     runs-on: ubuntu-latest
+    env:
+      GODOT: ./.ci/godot
     steps:
       - uses: actions/checkout@v4
 
@@ -22,50 +28,59 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        run: |
-          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          SDKMANAGER=$(ls -d "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager | tail -1)
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "build-tools;36.1.0" "platforms;android-36"
+      # Godot, les templates Android et les dépendances Gradle changent rarement :
+      # un run froid les télécharge, les suivants les restaurent en quelques secondes.
+      - name: Cache Godot, templates and Gradle
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: |
+            .ci/godot
+            .ci/templates
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-${{ runner.os }}-${{ env.GODOT_RELEASE }}-v2
+          restore-keys: |
+            android-${{ runner.os }}-${{ env.GODOT_RELEASE }}-
 
-      - name: Install Godot 4.7.2
+      - name: Install Godot and Android templates
+        if: steps.cache-godot.outputs.cache-hit != 'true'
         run: |
-          curl -fL -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip"
+          mkdir -p .ci/templates
+          curl -fL --retry 3 --retry-delay 2 -o /tmp/godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}/Godot_v${GODOT_RELEASE}_linux.x86_64.zip" &
+          curl -fL --retry 3 --retry-delay 2 -o /tmp/templates.tpz \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}/Godot_v${GODOT_RELEASE}_export_templates.tpz" &
+          wait
           unzip -q /tmp/godot.zip -d /tmp/godot-bin
-          mv /tmp/godot-bin/Godot_v4.7.2-stable_linux.x86_64 ./godot
-          chmod +x ./godot
+          mv "/tmp/godot-bin/Godot_v${GODOT_RELEASE}_linux.x86_64" .ci/godot
+          chmod +x .ci/godot
+          # Un build Gradle n'utilise que le modèle de build, pas les APK templates :
+          # on évite d'extraire 1,1 Go de templates inutiles.
+          unzip -q /tmp/templates.tpz -d /tmp/godot-templates \
+            templates/android_source.zip
+          mv /tmp/godot-templates/templates/* .ci/templates/
+          printf '%s\n' "$GODOT_TEMPLATES" > .ci/templates/version.txt
 
-      - name: Install export templates
+      - name: Link Godot export templates
         run: |
-          curl -fL -o /tmp/templates.tpz "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz"
-          unzip -q /tmp/templates.tpz -d /tmp/godot-templates
-          mkdir -p ~/.local/share/godot/export_templates
-          mv /tmp/godot-templates/templates ~/.local/share/godot/export_templates/4.7.2.stable
+          "$GODOT" --version
+          test -f .ci/templates/android_source.zip
+          mkdir -p "$HOME/.local/share/godot/export_templates"
+          rm -rf "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATES}"
+          ln -s "$GITHUB_WORKSPACE/.ci/templates" "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATES}"
 
       - name: Configure Godot editor paths
         run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           mkdir -p ~/.config/godot
           cat > ~/.config/godot/editor_settings-4.7.tres <<EOF
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
-          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/android_sdk_path = "$SDK_ROOT"
           export/android/java_sdk_path = "$JAVA_HOME"
           EOF
-
-      - name: Build updater plugin
-        run: ./tools/build_android_plugin.sh
-
-      - name: Configure signing
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: |
-          mkdir -p signing
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > signing/neon-leap-debug.keystore
-          sed -i "s#/home/timo/dev/neon-leap#$GITHUB_WORKSPACE#g" export_presets.cfg
 
       - name: Set version from tag
         run: |
@@ -84,16 +99,53 @@ jobs:
           fi
 
       - name: Run smoke tests
-        env:
-          GODOT: ./godot
         run: ./test.sh
+
+      - name: Set up Android SDK
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          MISSING=()
+          [ -d "$SDK_ROOT/platforms/android-36" ] || MISSING+=("platforms;android-36")
+          [ -d "$SDK_ROOT/build-tools/36.1.0" ] || MISSING+=("build-tools;36.1.0")
+          if [ ${#MISSING[@]} -gt 0 ]; then
+            SDKMANAGER=$(ls -d "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager | tail -1)
+            yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "${MISSING[@]}"
+          else
+            echo "SDK Android déjà présent (android-36, build-tools 36.1.0)."
+          fi
+
+      - name: Build updater plugin
+        run: ./tools/build_android_plugin.sh
+
+      # Réutilise les sorties Gradle d'un run à l'autre (cache dans ~/.gradle/caches).
+      - name: Configure Gradle
+        run: |
+          mkdir -p ~/.gradle
+          cat > ~/.gradle/gradle.properties <<EOF
+          org.gradle.caching=true
+          org.gradle.parallel=true
+          EOF
+
+      - name: Configure signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p signing
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > signing/neon-leap-debug.keystore
+          sed -i "s#/home/timo/dev/neon-leap#$GITHUB_WORKSPACE#g" export_presets.cfg
 
       - name: Export APK
         run: |
           mkdir -p build
-          ./godot --headless --path . --install-android-build-template --export-release "Android" "build/NeonLeap-${GITHUB_REF_NAME}.apk"
+          "$GODOT" --headless --path . --install-android-build-template \
+            --export-release "Android" "build/NeonLeap-${GITHUB_REF_NAME}.apk"
 
+      # Sur un tag la release contient déjà l'APK : pas de second envoi de 30 Mo.
       - name: Upload APK artifact
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         uses: actions/upload-artifact@v4
         with:
           name: NeonLeap-APK

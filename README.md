@@ -41,6 +41,11 @@ tools/godot --headless --path . --install-android-build-template \
 l'installation par-dessus l'ancienne version. La CI le calcule depuis le tag
 (`v1.2.3` → code `10203`) et met aussi à jour `application/config/version`.
 
+L'export ne cible que `arm64-v8a` et compresse les bibliothèques natives
+(`gradle_build/compress_native_libraries=true`) : l'APK passe de ~152 Mo à
+~28 Mo, sans modifier les ressources du jeu. Réactiver
+`architectures/armeabi-v7a` uniquement si un appareil 32 bits doit être supporté.
+
 La CI `.github/workflows/android-release.yml` construit l'APK, lance les tests et
 l'attache à la release GitHub lors d'un push de tag :
 
@@ -48,6 +53,11 @@ l'attache à la release GitHub lors d'un push de tag :
 git tag v0.2.0
 git push origin v0.2.0
 ```
+
+Godot, le modèle de build Android et les dépendances Gradle sont mis en cache
+d'un run à l'autre ; seul `android_source.zip` est extrait de l'archive de
+templates (1,1 Go). L'artefact APK n'est pas renvoyé en plus de la release sur
+un tag.
 
 ## Mise à jour in-app
 
