@@ -149,7 +149,7 @@ func _build_camera() -> void:
 	camera_rig.add_child(camera)
 	camera.current = true
 
-	camera_rig.position = Vector3(0, 3.15, 6.9)
+	camera_rig.position = Vector3(0, 4.6, 9.4)
 	camera_rig.look_at(Vector3(0, 1.0, -12.5), Vector3.UP)
 
 
@@ -251,8 +251,8 @@ func _process_playing(delta: float) -> void:
 
 
 func _update_camera(delta: float) -> void:
-	var base_z := 6.9
-	var base_y := 3.15
+	var base_z := 9.4
+	var base_y := 4.6
 	var target_x: float = runner.x * 0.55
 
 	if state == State.TITLE:
@@ -269,7 +269,7 @@ func _update_camera(delta: float) -> void:
 	var look_y := 1.0
 	if state == State.PLAYING:
 		look_y += float(runner.y) * 0.2
-	camera_rig.look_at(Vector3(float(runner.x) * 0.45, look_y, -distance - 12.5), Vector3.UP)
+	camera_rig.look_at(Vector3(float(runner.x) * 0.45, look_y, -distance - 16.0), Vector3.UP)
 
 	var target_fov := 66.0
 	if state == State.PLAYING:
