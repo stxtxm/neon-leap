@@ -14,6 +14,20 @@ const Palette = preload("res://scripts/palette.gd")
 
 enum State { TITLE, PLAYING, PAUSED, DEAD }
 
+# Caméra latérale type YourRiding : le monde reste en 3D, mais on regarde la
+# piste depuis le côté (-X, face visible de la vague). L'avant-course part
+# vers la gauche de l'écran, le steering (runner.x) monte/descend à l'écran
+# comme sur la face d'une vague.
+const CAM_SIDE := -11.0
+const CAM_UP := 3.4
+const CAM_BACK := 1.8
+const CAM_FOLLOW_X := 0.9
+const LOOK_FOLLOW_X := 0.45
+const LOOK_BASE_X := -1.0
+const LOOK_Y := 0.4
+const LOOK_AHEAD := -1.5
+const BASE_FOV := 60.0
+
 const BASE_SPEED := 13.0
 const MAX_SPEED := 32.0
 const SPEED_PER_METER := 0.018
@@ -143,14 +157,15 @@ func _build_camera() -> void:
 
 	camera = Camera3D.new()
 	camera.name = "Camera"
-	camera.fov = 66.0
+	camera.fov = BASE_FOV
 	camera.near = 0.08
 	camera.far = 420.0
 	camera_rig.add_child(camera)
 	camera.current = true
 
-	camera_rig.position = Vector3(0, 4.6, 9.4)
-	camera_rig.look_at(Vector3(0, 1.0, -12.5), Vector3.UP)
+	camera_rig.position = Vector3(CAM_SIDE, CAM_UP, runner.position.z + CAM_BACK)
+	camera_rig.look_at(
+		Vector3(LOOK_BASE_X, LOOK_Y, runner.position.z + LOOK_AHEAD), Vector3.UP)
 
 
 # ---------------------------------------------------------------- boucle
@@ -251,29 +266,35 @@ func _process_playing(delta: float) -> void:
 
 
 func _update_camera(delta: float) -> void:
-	var base_z := 9.4
-	var base_y := 4.6
-	var target_x: float = runner.x * 0.55
-
+	var cam_pos := Vector3(
+		CAM_SIDE + runner.position.x * CAM_FOLLOW_X,
+		CAM_UP,
+		runner.position.z + CAM_BACK,
+	)
 	if state == State.TITLE:
-		base_z += sin(elapsed * 0.4) * 0.3
-		base_y += sin(elapsed * 0.63) * 0.1
-		target_x += sin(elapsed * 0.22) * 0.3
+		cam_pos.x += sin(elapsed * 0.4) * 0.3
+		cam_pos.y += sin(elapsed * 0.63) * 0.1
+		cam_pos.z += sin(elapsed * 0.31) * 0.4
 	elif state == State.PLAYING:
-		base_y += sin(elapsed * 1.15) * 0.045 + _speed_intensity() * 0.03
+		cam_pos.y += sin(elapsed * 1.15) * 0.05 + _speed_intensity() * 0.04
 
-	camera_rig.position.z = -distance + base_z
-	camera_rig.position.x = lerpf(camera_rig.position.x, target_x, minf(1.0, delta * 8.0))
-	camera_rig.position.y = lerpf(camera_rig.position.y, base_y, minf(1.0, delta * 8.0))
+	camera_rig.position = camera_rig.position.lerp(cam_pos, minf(1.0, delta * 6.0))
 
-	var look_y := 1.0
+	var look_y := LOOK_Y
 	if state == State.PLAYING:
-		look_y += float(runner.y) * 0.2
-	camera_rig.look_at(Vector3(float(runner.x) * 0.45, look_y, -distance - 16.0), Vector3.UP)
+		look_y += runner.position.y * 0.12
+	camera_rig.look_at(
+		Vector3(
+			runner.position.x * LOOK_FOLLOW_X + LOOK_BASE_X,
+			look_y,
+			runner.position.z + LOOK_AHEAD,
+		),
+		Vector3.UP,
+	)
 
-	var target_fov := 66.0
+	var target_fov := BASE_FOV
 	if state == State.PLAYING:
-		target_fov += _speed_intensity() * 8.0 + absf(runner.carve) * 2.0
+		target_fov += _speed_intensity() * 7.0 + absf(runner.carve) * 2.0
 		if rush_time > 0.0:
 			target_fov += 4.0
 	camera.fov = lerpf(camera.fov, target_fov, minf(1.0, delta * 2.5))
