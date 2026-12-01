@@ -614,15 +614,31 @@ func _spawn_obstacle(type: String, lane: int, d: float) -> void:
 			data["y_max"] = 1.6
 			data["base_y"] = 0.0
 		"tube":
-			var tube := CylinderMesh.new()
 			var tube_scale := clampf(1.0 + d * 0.018 / 13.0, 0.85, 1.35)
-			tube.top_radius = 0.45 * tube_scale
-			tube.bottom_radius = 0.45 * tube_scale
-			tube.height = 3.0 * tube_scale
-			tube.radial_segments = 12
-			tube.rings = 6
-			_mesh(tube, materials["curtain_foam"], node, Vector3(0, 0.85 * tube_scale, -d - 1.5), Vector3(PI * 0.5, 0, 0), false, Vector3.ONE)
-			_halo(node, Vector3(0, 0.85 * tube_scale, -d - 1.5), 1.7 * tube_scale, Palette.CYAN, 0.35)
+			var tube_radius := 0.45 * tube_scale
+			var tube_length := 3.0 * tube_scale
+			var lean: float = clampf((rng.randf_range(-1.0, 1.0) * 0.55 + rng.randf_range(-0.25, 0.25)) * tube_scale, 0.05, 0.85)
+			var tube_segments := 4
+			var points: Array[Vector3] = []
+			for i in range(tube_segments + 1):
+				var t := float(i) / float(tube_segments)
+				var mt := 1.0 - t
+				points.append(mt * mt * Vector3(0, 0, -1.5) + 2.0 * mt * t * Vector3(lean, 0, -1.5 - tube_length * 0.5) + t * t * Vector3(0, 0, -1.5 - tube_length))
+			for i in range(tube_segments):
+				var p0: Vector3 = points[i]
+				var p1: Vector3 = points[i + 1]
+				var tube_mesh := CylinderMesh.new()
+				tube_mesh.top_radius = tube_radius
+				tube_mesh.bottom_radius = tube_radius
+				tube_mesh.height = (p1 - p0).length()
+				tube_mesh.radial_segments = 12
+				tube_mesh.rings = 6
+				var tube_instance := _mesh(tube_mesh, materials["curtain_foam"], node, (p0 + p1) / 2.0, Vector3.ZERO, false, Vector3.ONE)
+				var tube_dir: Vector3 = (p1 - p0).normalized()
+				var tube_center: Vector3 = (p0 + p1) / 2.0
+				tube_instance.look_at(tube_center - tube_dir * 10.0, Vector3.UP)
+			var arc_mid := 0.25 * Vector3(0, 0, -1.5) + 0.5 * Vector3(lean, 0, -1.5 - tube_length * 0.5) + 0.25 * Vector3(0, 0, -1.5 - tube_length)
+			_halo(node, arc_mid + Vector3(0, 0.85 * tube_scale, 0), 1.7 * tube_scale, Palette.CYAN, 0.35)
 			data["half_w"] = 1.0 * tube_scale
 			data["half_z"] = 2.1 * tube_scale
 			data["y_min"] = 0.65 * tube_scale
