@@ -199,7 +199,7 @@ func _build_hud() -> void:
 	combo_value.offset_top = 138
 	combo_value.offset_bottom = 174
 
-	hint_label = _label("TAP = SAUT · SWIPE = VOIE", 18, Palette.MUTED, SEMI)
+	hint_label = _label("GLISSE · CARVE      TAP · SAUT", 18, Palette.MUTED, SEMI)
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint_label.add_theme_constant_override("outline_size", 6)
 	hint_label.add_theme_color_override("font_outline_color", Color(0.015, 0.008, 0.04, 0.9))
@@ -223,7 +223,7 @@ func _build_hud() -> void:
 	var rush_head := HBoxContainer.new()
 	rush_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rush_box.add_child(rush_head)
-	var rush_title := _label("SÉRIE", 17, Palette.INK, BOLD)
+	var rush_title := _label("FLOW", 17, Palette.INK, BOLD)
 	rush_title.add_theme_constant_override("outline_size", 4)
 	rush_title.add_theme_color_override("font_outline_color", Color(0.01, 0.005, 0.03, 0.8))
 	rush_head.add_child(rush_title)
@@ -332,7 +332,7 @@ func _build_title() -> void:
 	title_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(title_gap)
 
-	var tagline := _label("GLISSE  ·  CARVE  ·  BARREL", 22, Palette.MUTED, SEMI, 5)
+	var tagline := _label("CARVE  ·  POMPE  ·  TUBE", 22, Palette.MUTED, SEMI, 5)
 	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tagline.add_theme_constant_override("outline_size", 4)
 	tagline.add_theme_color_override("font_outline_color", Color(0.01, 0.005, 0.03, 0.85))
@@ -379,13 +379,13 @@ func _build_title() -> void:
 	gap4.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(gap4)
 
-	var hint1 := _label("TAP · SAUT      DOUBLE TAP · AÉRIAL", 17, Palette.MUTED, SEMI, 2)
+	var hint1 := _label("GLISSE · CARVE      TAP · SAUT", 17, Palette.MUTED, SEMI, 2)
 	hint1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint1.add_theme_constant_override("outline_size", 4)
 	hint1.add_theme_color_override("font_outline_color", Color(0.01, 0.005, 0.03, 0.85))
 	column.add_child(hint1)
 
-	var hint2 := _label("SWIPE · CHANGER DE TRAJECTOIRE      SWIPE BAS · BARREL", 16, Palette.DIM, MEDIUM, 1)
+	var hint2 := _label("MAINTIENS · SPIN AÉRIEN      SWIPE BAS · BARREL", 16, Palette.DIM, MEDIUM, 1)
 	hint2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(hint2)
 
@@ -566,7 +566,7 @@ func _build_game_over() -> void:
 	over_distance = distance_col
 	var coins_col := _stat(stats, "COQUILLAGES")
 	over_coins = coins_col
-	var combo_col := _stat(stats, "SÉRIE MAX")
+	var combo_col := _stat(stats, "COMBO MAX")
 	over_combo = combo_col
 
 	var best_line := _label("MEILLEUR 0", 17, Palette.MUTED, SEMI, 2)

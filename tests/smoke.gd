@@ -90,14 +90,21 @@ func _test_runner() -> void:
 	runner.reset()
 
 	_expect(runner.alive, "coureur vivant au départ")
-	_expect(runner.lane == 1 and is_zero_approx(runner.x), "coureur centré")
+	_expect(is_zero_approx(runner.x) and is_zero_approx(runner.carve), "coureur centré")
 
-	_expect(runner.request_lane(1), "changement de voie à droite")
-	_expect(runner.lane == 2, "voie cible atteinte")
-	_expect(not runner.request_lane(1), "pas de voie au-delà de la grille")
-	runner.request_lane(-1)
-	runner.request_lane(-1)
-	_expect(runner.lane == 0, "retour sur la voie de gauche")
+	runner.set_steer(1.0)
+	runner.tick(0.2, true, 13.0)
+	_expect(runner.x > 0.0, "carve à droite")
+	_expect(runner.carve > 0.2, "planche inclinée en carve")
+
+	runner.set_steer(-1.0)
+	runner.tick(0.4, true, 13.0)
+	_expect(runner.x < 1.0, "carve inverse ramène le surfeur")
+
+	runner.set_steer(1.0)
+	for i in 40:
+		runner.tick(0.1, true, 13.0)
+	_expect(absf(runner.x - runner.CARVE_LIMIT) < 0.01, "limite de la vague respectée")
 
 	_expect(runner.request_jump(), "saut déclenché")
 	runner.tick(0.05, true, 13.0)
@@ -112,8 +119,37 @@ func _test_runner() -> void:
 	_expect(runner.sliding, "coureur en glissade")
 	_expect(float(runner.hitbox()["top"]) < 1.28, "hitbox réduite en glissade")
 
+	var tube_exit := [false]
+	runner.trick_scored.connect(func(label: String, _points: int) -> void: tube_exit[0] = true)
+	runner.request_slide()
+	runner.tick(0.05, true, 13.0)
+	runner.request_jump()
+	for i in 40:
+		runner.tick(0.02, true, 13.0)
+		if runner.grounded:
+			break
+	_expect(tube_exit[0], "trick tube à la sortie de glisse")
+
 	var box: Dictionary = runner.hitbox()
 	_expect(box.has("half_w") and box.has("top"), "hitbox complète")
+
+	var caught := [""]
+	runner.trick_scored.connect(func(label: String, _points: int) -> void: caught[0] = label)
+	runner.reset()
+	runner.grounded = false
+	runner.air_spin = TAU
+	runner.y = 0.05
+	runner.vy = -1.0
+	runner.tick(0.05, true, 13.0)
+	_expect(str(caught[0]) == "360", "trick 360 validé à l'atterrissage")
+
+	runner.reset()
+	runner.grounded = false
+	runner.air_spin = PI * 1.5
+	runner.y = 0.05
+	runner.vy = -1.0
+	runner.tick(0.05, true, 13.0)
+	_expect(not runner.alive, "atterrissage hors axe = wipeout")
 	runner.free()
 
 
@@ -165,14 +201,22 @@ func _test_run_loop() -> void:
 	root.add_child(main)
 	await process_frame
 	main.start_game()
+	main.touch_active = true
+	main.touch_steer = 1.0
 	for i in 150:
 		main._process(1.0 / 60.0)
 
+	_expect(main.runner.x > 0.5, "carve déplace le surfeur")
+	_expect(main.rush_charge > 0.0, "le carve charge le flow")
 	_expect(main.distance > 20.0, "distance parcourue (%.1f m)" % main.distance)
 	_expect(main.score > 0, "score calculé")
 	_expect(main.speed > main.BASE_SPEED, "vitesse en hausse")
 	_expect(main.track.floor_ranges.size() > 0, "piste suit la course")
 	_expect(main.hud.score_value.text != "", "score affiché dans le HUD")
+
+	main.rush_charge = 100.0
+	main._process(1.0 / 60.0)
+	_expect(main.rush_time > 0.0, "flow au max déclenche le boost")
 
 	main.free()
 	await process_frame

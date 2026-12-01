@@ -1,6 +1,7 @@
 # Shorebreak Surfers
 
-Runner de surf cartoon 3D au couchant en portrait, fait avec Godot 4.7 pour Android.
+Runner de surf cartoon 3D au couchant en portrait, fait avec Godot 4.7 pour Android :
+carve continu, rides de vague en glisse (tube) et tricks aériens.
 
 ## Jouer
 

@@ -464,6 +464,11 @@ func _maybe_obstacle(root: Node3D, d0: float) -> void:
 		_spawn_coin_arc(LANES[lane], center - 4.6, 9.2, 5, 0.9)
 	else:
 		var lane := rng.randi_range(0, 2)
+		if rng.randf() < 0.6:
+			_spawn_obstacle("tube", lane, center)
+			last_obstacle_d = center + 7.0
+			next_obstacle_d = center + 18.0
+			return
 		_spawn_obstacle("block", lane, center)
 		_spawn_coin_arc(LANES[lane], center - 4.6, 9.2, 5, 1.0)
 	last_obstacle_d = center + extra_spacing
@@ -608,6 +613,20 @@ func _spawn_obstacle(type: String, lane: int, d: float) -> void:
 			data["y_min"] = 0.5
 			data["y_max"] = 1.6
 			data["base_y"] = 0.0
+		"tube":
+			var tube := CylinderMesh.new()
+			var tube_scale := clampf(1.0 + d * 0.018 / 13.0, 0.85, 1.35)
+			tube.top_radius = 0.45 * tube_scale
+			tube.bottom_radius = 0.45 * tube_scale
+			tube.height = 3.0 * tube_scale
+			tube.radial_segments = 12
+			tube.rings = 6
+			_mesh(tube, materials["curtain_foam"], node, Vector3(0, 0.85 * tube_scale, -d - 1.5), Vector3(PI * 0.5, 0, 0), false, Vector3.ONE)
+			_halo(node, Vector3(0, 0.85 * tube_scale, -d - 1.5), 1.7 * tube_scale, Palette.CYAN, 0.35)
+			data["half_w"] = 1.0 * tube_scale
+			data["half_z"] = 2.1 * tube_scale
+			data["y_min"] = 0.65 * tube_scale
+			data["y_max"] = 2.2 * tube_scale
 
 	obstacles.append(data)
 

@@ -5,31 +5,44 @@ extends Node3D
 
 signal jumped(kind: int)
 signal landed(force: float, dive: bool)
+signal trick_scored(label: String, points: int)
 signal died(kind: String)
 
 const Palette = preload("res://scripts/palette.gd")
 const SHADOW_SHADER = preload("res://shaders/shadow.gdshader")
 
-const LANES := [-2.35, 0.0, 2.35]
 const HALF_WIDTH := 0.36
 const HEIGHT := 1.28
 const SLIDE_HEIGHT := 0.6
 const JUMP_VELOCITY := 10.6
 const DOUBLE_VELOCITY := 9.4
 const GRAVITY := 32.0
-const LANE_SPEED := 13.0
 const COYOTE_TIME := 0.1
 const JUMP_BUFFER := 0.12
+const TUBE_EXIT_POINTS := 60
 
-var lane := 1
+# Glisse continue : la planche carve sur toute la face, sans couloirs.
+const CARVE_LIMIT := 2.9
+const CARVE_SPEED := 6.2
+const CARVE_ACCEL := 20.0
+const SPIN_RATE := 4.4
+const SPIN_BAIL := 0.72 * PI
+const SPIN_CLEAN := 0.8
+
 var x := 0.0
 var y := 0.0
 var vy := 0.0
+var steer_input := 0.0
+var steer_velocity := 0.0
+var carve := 0.0
+var air_spin := 0.0
 var grounded := true
 var jumps_used := 0
 var sliding := false
 var slide_time := 0.0
 var dive := false
+var slide_exit_pending := false
+var _was_sliding := false
 var alive := true
 var coyote := COYOTE_TIME
 var jump_buffer := 0.0
@@ -71,7 +84,6 @@ var visor_mat: StandardMaterial3D
 var run_phase := 0.0
 var idle_phase := 0.0
 var stretch := 0.0
-var spin_time := 0.0
 var death_time := 0.0
 var trail_rush := false
 
@@ -519,15 +531,20 @@ func set_ground_visible(visible_now: bool) -> void:
 
 
 func reset() -> void:
-	lane = 1
 	x = 0.0
 	y = 0.0
 	vy = 0.0
+	steer_input = 0.0
+	steer_velocity = 0.0
+	carve = 0.0
+	air_spin = 0.0
 	grounded = true
 	jumps_used = 0
 	sliding = false
 	slide_time = 0.0
 	dive = false
+	slide_exit_pending = false
+	_was_sliding = false
 	alive = true
 	coyote = COYOTE_TIME
 	jump_buffer = 0.0
@@ -535,7 +552,6 @@ func reset() -> void:
 	run_phase = 0.0
 	idle_phase = 0.0
 	stretch = 0.0
-	spin_time = 0.0
 	death_time = 0.0
 	position = Vector3(0, 0, position.z)
 	visual.visible = true
@@ -558,14 +574,11 @@ func reset() -> void:
 	set_rush(false)
 
 
-func request_lane(direction: int) -> bool:
-	if not alive or direction == 0:
-		return false
-	var target := clampi(lane + signi(direction), 0, 2)
-	if target == lane:
-		return false
-	lane = target
-	return true
+func set_steer(value: float) -> void:
+	if not alive:
+		steer_input = 0.0
+		return
+	steer_input = clampf(value, -1.0, 1.0)
 
 
 func request_jump() -> bool:
@@ -582,7 +595,6 @@ func request_jump() -> bool:
 	if jumps_used < 2:
 		_do_jump(DOUBLE_VELOCITY)
 		jumps_used += 1
-		spin_time = 0.36
 		return true
 	jump_buffer = JUMP_BUFFER
 	return false
@@ -618,6 +630,8 @@ func tick(delta: float, has_ground: bool, speed: float) -> void:
 		_decay_trail(delta)
 		return
 
+	var was_sliding: bool = _was_sliding
+
 	idle_phase += delta
 	run_phase += delta * (4.5 + speed * 0.38)
 
@@ -627,8 +641,8 @@ func tick(delta: float, has_ground: bool, speed: float) -> void:
 		slide_time -= delta
 		if slide_time <= 0.0:
 			sliding = false
-	if spin_time > 0.0:
-		spin_time = maxf(0.0, spin_time - delta)
+	if not grounded:
+		air_spin += steer_input * SPIN_RATE * delta
 
 	if grounded:
 		coyote = COYOTE_TIME
@@ -647,6 +661,16 @@ func tick(delta: float, has_ground: bool, speed: float) -> void:
 		if y <= 0.0 and has_ground:
 			var impact := clampf(-vy / 22.0, 0.2, 1.2)
 			var was_dive := dive
+			var spin_mag := absf(air_spin)
+			var turns := int(round(spin_mag / PI))
+			var residual := absf(air_spin - roundf(air_spin / PI) * PI)
+			air_spin = 0.0
+			if spin_mag >= SPIN_BAIL and residual > SPIN_CLEAN:
+				die("bail")
+				return
+			if slide_exit_pending:
+				slide_exit_pending = false
+				trick_scored.emit("TUBE", TUBE_EXIT_POINTS)
 			y = 0.0
 			vy = 0.0
 			grounded = true
@@ -656,7 +680,9 @@ func tick(delta: float, has_ground: bool, speed: float) -> void:
 			slide_time = 0.0
 			dive = false
 			stretch = -0.16 * impact - (0.1 if was_dive else 0.0)
-			spin_time = 0.0
+			visual.rotation.y = 0.0
+			if spin_mag >= SPIN_BAIL and turns > 0:
+				trick_scored.emit(str(turns * 180), turns * 150)
 			landed.emit(impact, was_dive)
 			if jump_buffer > 0.0:
 				jump_buffer = 0.0
@@ -665,7 +691,12 @@ func tick(delta: float, has_ground: bool, speed: float) -> void:
 			# Au-dessus du récif : on continue de tomber.
 			grounded = false
 
-	x = move_toward(x, LANES[lane], LANE_SPEED * delta)
+	var target_velocity := steer_input * CARVE_SPEED
+	steer_velocity = move_toward(steer_velocity, target_velocity, CARVE_ACCEL * delta)
+	x = clampf(x + steer_velocity * delta, -CARVE_LIMIT, CARVE_LIMIT)
+	if absf(x) >= CARVE_LIMIT:
+		steer_velocity = 0.0
+	carve = lerpf(carve, steer_input, minf(1.0, delta * 12.0))
 	position = Vector3(x, y, position.z)
 
 	if sliding:
@@ -681,22 +712,28 @@ func tick(delta: float, has_ground: bool, speed: float) -> void:
 	visual.scale.z = sx
 	visual.scale.y *= 1.0 + stretch * 0.7
 
+	if sliding and not was_sliding:
+		slide_exit_pending = false
+	if was_sliding and not sliding and not grounded:
+		slide_exit_pending = true
+	_was_sliding = sliding
+
 	_animate(delta, speed)
 	_update_trail(delta)
 	shadow.scale = Vector3.ONE * clampf(1.0 - y * 0.16, 0.4, 1.0)
 	shadow.position = Vector3(0, 0.02 - y, 0)
-	spray.emitting = alive and grounded and speed > 2.0
+	spray.emitting = alive and grounded and (speed > 2.0 or absf(carve) > 0.2)
 
 
 func _animate(delta: float, speed: float) -> void:
-	var lane_delta: float = LANES[lane] - x
-	var tilt := clampf(-lane_delta * 0.22, -0.3, 0.3)
+	var tilt := clampf(-carve * 0.34, -0.34, 0.34)
 	visual.rotation.z = lerp(visual.rotation.z, tilt, minf(1.0, delta * 12.0))
+	pivot.rotation.z = lerp(pivot.rotation.z, -carve * 0.14, minf(1.0, delta * 9.0))
 
-	if spin_time > 0.0:
-		visual.rotation.y += delta * TAU * 2.6
-	else:
+	if grounded:
 		visual.rotation.y = lerp(visual.rotation.y, 0.0, minf(1.0, delta * 14.0))
+	else:
+		visual.rotation.y = air_spin
 
 	var sway := sin(run_phase * 0.8) * clampf(speed * 0.012, 0.0, 0.28)
 	if sliding:
@@ -733,7 +770,7 @@ func _animate(delta: float, speed: float) -> void:
 		arm_left.rotation.z = lerp(arm_left.rotation.z, -0.55, delta * 9.0)
 		arm_right.rotation.z = lerp(arm_right.rotation.z, 0.5, delta * 9.0)
 		pivot.rotation.x = lerp(pivot.rotation.x, 0.06, delta * 10.0)
-		pivot.rotation.z = lerp(pivot.rotation.z, 0.0, delta * 10.0)
+		pivot.rotation.z = lerp(pivot.rotation.z, -carve * 0.18, delta * 10.0)
 		pivot.position.y = 0.72 - absf(sin(run_phase * 0.8)) * 0.035
 		visual.rotation.x = lerp(visual.rotation.x, 0.04, delta * 8.0)
 	else:
@@ -745,6 +782,7 @@ func _animate(delta: float, speed: float) -> void:
 		arm_right.rotation.z = lerp(arm_right.rotation.z, 0.42, delta * 8.0)
 		pivot.position.y = 0.72 + sin(idle_phase * 1.6) * 0.014
 		pivot.rotation.x = lerp(pivot.rotation.x, 0.02, delta * 8.0)
+		pivot.rotation.z = lerp(pivot.rotation.z, -carve * 0.14, delta * 8.0)
 		visual.rotation.x = lerp(visual.rotation.x, 0.0, delta * 8.0)
 
 
@@ -812,6 +850,9 @@ func die(kind: String = "hit") -> void:
 		return
 	alive = false
 	grounded = false
+	steer_input = 0.0
+	steer_velocity = 0.0
+	carve = 0.0
 	dive = false
 	sliding = false
 	death_time = 0.0

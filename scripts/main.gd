@@ -20,10 +20,14 @@ const SPEED_PER_METER := 0.018
 const RUSH_SPEED := 1.36
 const RUSH_DURATION := 6.0
 const SECTOR_LENGTH := 420.0
-const START_HINT := "TAP = SAUT · SWIPE = VOIE · BAS = BARREL"
+const START_HINT := "GLISSE = RIDE · TAP = SAUT · BAS = BARREL"
+const FLOW_DECAY := 5.0
+const FLOW_PUMP := 4.0
 const TAP_MAX := 36.0
 const COIN_BASE := 25
 const NEAR_MISS_SCORE := 20
+const SLIDE_RIDE_POINTS := 25
+const RIDE_FLOW_BOOST := 8.0
 
 var state := State.TITLE
 var distance := 0.0
@@ -58,6 +62,10 @@ var camera: Camera3D
 var touch_start := Vector2.ZERO
 var touch_active := false
 var touch_index := -1
+var touch_steer := 0.0
+var pump_sign := 0.0
+var _slide_held := false
+var _slide_start_distance := 0.0
 
 var _rush_shown := -1.0
 var _rush_active_shown := false
@@ -94,6 +102,7 @@ func _ready() -> void:
 
 	runner.jumped.connect(_on_jumped)
 	runner.landed.connect(_on_landed)
+	runner.trick_scored.connect(_on_trick)
 	runner.died.connect(_on_died)
 
 	data = SaveData.load_data()
@@ -185,10 +194,36 @@ func _process_playing(delta: float) -> void:
 			_start_rush()
 			speed = target_speed * RUSH_SPEED
 
+	var steer := touch_steer if touch_active else Input.get_axis("ui_left", "ui_right")
+	runner.set_steer(steer)
+
 	var step := speed * delta
 	distance += step
 	runner.position.z = -distance
 	runner.tick(delta, track.has_floor(distance), speed)
+
+	var now_sliding: bool = runner.sliding
+	if now_sliding and not _slide_held:
+		_slide_held = true
+		_slide_start_distance = distance
+		rush_charge = minf(100.0, rush_charge + RIDE_FLOW_BOOST)
+		shake = maxf(shake, 0.12)
+		hud.announce("RIDE", Palette.GOLD)
+		audio.play_sfx("slide", 0.95, -7.0)
+	elif _slide_held and not now_sliding:
+		_slide_held = false
+		if runner.alive:
+			var ride_distance := distance - _slide_start_distance
+			if ride_distance > 0.5:
+				var gain := SLIDE_RIDE_POINTS * mini(maxi(combo, 1), 12)
+				bonus_score += gain
+				score = int(distance * 10.0) + bonus_score
+				hud.set_score(score)
+				hud.announce("RIDE +%d" % gain, Palette.GOLD)
+				audio.play_sfx("rush", 1.0, -7.0)
+				shake = maxf(shake, 0.2)
+
+	_update_flow(delta)
 	track.ensure_ahead(distance)
 	world.update_focus(runner.position.z)
 
@@ -218,7 +253,7 @@ func _process_playing(delta: float) -> void:
 func _update_camera(delta: float) -> void:
 	var base_z := 6.9
 	var base_y := 3.15
-	var target_x: float = runner.x * 0.52
+	var target_x: float = runner.x * 0.55
 
 	if state == State.TITLE:
 		base_z += sin(elapsed * 0.4) * 0.3
@@ -234,16 +269,16 @@ func _update_camera(delta: float) -> void:
 	var look_y := 1.0
 	if state == State.PLAYING:
 		look_y += float(runner.y) * 0.2
-	camera_rig.look_at(Vector3(float(runner.x) * 0.32, look_y, -distance - 12.5), Vector3.UP)
+	camera_rig.look_at(Vector3(float(runner.x) * 0.45, look_y, -distance - 12.5), Vector3.UP)
 
 	var target_fov := 66.0
 	if state == State.PLAYING:
-		target_fov += _speed_intensity() * 8.0
+		target_fov += _speed_intensity() * 8.0 + absf(runner.carve) * 2.0
 		if rush_time > 0.0:
 			target_fov += 4.0
 	camera.fov = lerpf(camera.fov, target_fov, minf(1.0, delta * 2.5))
 
-	var roll := clampf(-float(runner.x) * 0.012, -0.035, 0.035)
+	var roll := clampf(-runner.carve * 0.05, -0.06, 0.06)
 	if state == State.PLAYING:
 		roll += clampf(rush_time / maxf(RUSH_DURATION, 0.001), 0.0, 1.0) * 0.018
 	camera.rotation.z = lerpf(camera.rotation.z, roll, minf(1.0, delta * 3.5))
@@ -295,6 +330,9 @@ func _reset_run() -> void:
 	over_delay = 0.0
 	shake = 0.0
 	touch_active = false
+	touch_steer = 0.0
+	pump_sign = 0.0
+	_slide_held = false
 	_rush_shown = 0.0
 	_rush_active_shown = false
 
@@ -312,10 +350,12 @@ func _reset_run() -> void:
 	hud.set_speed_fx(0.0)
 
 
-func _pause_game() -> void:
+func 	_pause_game() -> void:
 	if state != State.PLAYING:
 		return
 	state = State.PAUSED
+	runner.set_steer(0.0)
+	touch_steer = 0.0
 	hud.show_pause()
 	hud.set_speed_fx(0.0)
 	audio.duck_music(true)
@@ -346,6 +386,7 @@ func _die(kind: String) -> void:
 
 func _on_died(_kind: String) -> void:
 	state = State.DEAD
+	score = int(distance * 10.0) + bonus_score
 	over_delay = 0.7
 	over_shown = false
 	shake = 1.0
@@ -461,7 +502,7 @@ func _check_coins(step: float) -> void:
 		hud.set_combo(combo)
 		audio.play_sfx("coin", 1.0 + minf(float(combo), 14.0) * 0.022, -6.0)
 		if combo > 1 and combo % 10 == 0:
-			hud.announce("SÉRIE ×%d" % combo, Palette.GOLD)
+			hud.announce("COMBO ×%d" % combo, Palette.GOLD)
 
 
 func _check_collision() -> bool:
@@ -513,7 +554,7 @@ func _start_rush() -> void:
 	rush_charge = 100.0
 	runner.set_rush(true)
 	hud.set_rush(100.0, true)
-	hud.announce("SÉRIE", Palette.GOLD)
+	hud.announce("FLOW MAX", Palette.GOLD)
 	hud.flash(Palette.GOLD, 0.22, 0.5)
 	audio.play_sfx("rush", 1.0, -3.0)
 	shake = maxf(shake, 0.35)
@@ -528,6 +569,34 @@ func _end_rush() -> void:
 	hud.set_rush(0.0, false)
 	_rush_shown = 0.0
 	_rush_active_shown = false
+
+
+func _update_flow(delta: float) -> void:
+	if rush_time > 0.0 or not runner.alive:
+		return
+	var amount := absf(runner.carve)
+	if runner.grounded and (runner.sliding or amount > 0.2) and distance > 4.0:
+		rush_charge = minf(100.0, rush_charge + delta * (3.0 + maxf(amount, 0.7) * 9.0))
+		var direction := signf(runner.carve)
+		if pump_sign != 0.0 and direction != pump_sign and amount > 0.45:
+			rush_charge = minf(100.0, rush_charge + FLOW_PUMP)
+			shake = maxf(shake, 0.08)
+		if amount > 0.35:
+			pump_sign = direction
+	else:
+		rush_charge = maxf(0.0, rush_charge - delta * FLOW_DECAY)
+		pump_sign = 0.0
+
+
+func _on_trick(label: String, points: int) -> void:
+	if not runner.alive:
+		return
+	bonus_score += points
+	if rush_time <= 0.0:
+		rush_charge = minf(100.0, rush_charge + 16.0)
+	hud.announce("%s  +%d" % [label, points], Palette.GOLD)
+	audio.play_sfx("rush", 1.08, -7.0)
+	shake = maxf(shake, 0.22)
 
 
 func _update_rush_hud() -> void:
@@ -567,6 +636,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_begin_pointer(touch.index, touch.position)
 		else:
 			_end_pointer(touch.index, touch.position)
+	elif event is InputEventScreenDrag:
+		var drag_event := event as InputEventScreenDrag
+		if touch_active and drag_event.index == touch_index:
+			_update_touch_steer(drag_event.position)
 	elif event is InputEventMouseButton:
 		var mouse := event as InputEventMouseButton
 		if mouse.button_index == MOUSE_BUTTON_LEFT:
@@ -574,6 +647,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				_begin_pointer(-1, mouse.position)
 			else:
 				_end_pointer(-1, mouse.position)
+	elif event is InputEventMouseMotion:
+		if touch_active and touch_index == -1:
+			_update_touch_steer((event as InputEventMouseMotion).position)
 	elif event is InputEventKey:
 		var key := event as InputEventKey
 		if key.pressed and not key.echo:
@@ -586,6 +662,15 @@ func _begin_pointer(index: int, at: Vector2) -> void:
 	touch_active = true
 	touch_index = index
 	touch_start = at
+	touch_steer = 0.0
+
+
+func _update_touch_steer(at: Vector2) -> void:
+	var offset := at.x - touch_start.x
+	if absf(offset) < 8.0:
+		touch_steer = 0.0
+	else:
+		touch_steer = clampf(offset / 85.0, -1.0, 1.0)
 
 
 func _end_pointer(index: int, at: Vector2) -> void:
@@ -593,6 +678,7 @@ func _end_pointer(index: int, at: Vector2) -> void:
 		return
 	touch_active = false
 	touch_index = -1
+	touch_steer = 0.0
 	if state != State.PLAYING:
 		return
 
@@ -600,12 +686,10 @@ func _end_pointer(index: int, at: Vector2) -> void:
 	if drag.length() < TAP_MAX:
 		runner.request_jump()
 		return
-	if absf(drag.x) > absf(drag.y):
-		runner.request_lane(1 if drag.x > 0.0 else -1)
-	elif drag.y > 0.0:
+	if absf(drag.y) > absf(drag.x) and drag.y > 0.0:
 		if runner.request_slide():
 			audio.play_sfx("slide", 0.95, -7.0)
-	else:
+	elif absf(drag.y) > absf(drag.x) and drag.y < 0.0:
 		runner.request_jump()
 
 
@@ -634,11 +718,7 @@ func _handle_key(event: InputEventKey) -> void:
 	if state != State.PLAYING:
 		return
 
-	if event.is_action_pressed("ui_left"):
-		runner.request_lane(-1)
-	elif event.is_action_pressed("ui_right"):
-		runner.request_lane(1)
-	elif event.is_action_pressed("ui_up"):
+	if event.is_action_pressed("ui_up"):
 		runner.request_jump()
 	elif event.is_action_pressed("ui_down"):
 		if runner.request_slide():
