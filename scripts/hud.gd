@@ -283,7 +283,7 @@ func _build_title() -> void:
 
 	var dim := ColorRect.new()
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.008, 0.04, 0.06, 0.42)
+	dim.color = Color(0.008, 0.04, 0.06, 0.28)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title_root.add_child(dim)
 

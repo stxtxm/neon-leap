@@ -5,6 +5,7 @@ extends Node3D
 signal near_miss(world_pos: Vector3)
 
 const Palette = preload("res://scripts/palette.gd")
+const Wave = preload("res://scripts/wave.gd")
 const WATER_SHADER = preload("res://shaders/water.gdshader")
 const FOAM_SHADER = preload("res://shaders/foam.gdshader")
 
@@ -52,7 +53,8 @@ func reset(value: int = -1) -> void:
 	for child in get_children():
 		remove_child(child)
 		child.queue_free()
-	next_module = 0
+	# Quelques modules derrière le départ : la caméra poursuite est à +6 m.
+	next_module = -4
 	gap_remaining = 0
 	last_gap_end = -100.0
 	last_obstacle_d = -100.0
@@ -99,15 +101,20 @@ func _process(delta: float) -> void:
 func _build_materials() -> void:
 	var water := ShaderMaterial.new()
 	water.shader = WATER_SHADER
-	water.set_shader_parameter("deep_color", Color("#03222e"))
-	water.set_shader_parameter("shallow_color", Color("#0b6570"))
+	water.set_shader_parameter("deep_color", Color("#02141d"))
+	water.set_shader_parameter("mid_color", Color("#064a55"))
+	water.set_shader_parameter("crest_color", Color("#2fb0ac"))
 	water.set_shader_parameter("foam_color", Palette.FOAM)
 	water.set_shader_parameter("sun_color", Color("#ffd9a0"))
 	water.set_shader_parameter("accent_color", accent)
-	water.set_shader_parameter("flow_speed", 0.9)
-	water.set_shader_parameter("foam_amount", 0.34)
-	water.set_shader_parameter("wave_strength", 0.08)
-	water.set_shader_parameter("use_edges", true)
+	water.set_shader_parameter("height_low", -2.4)
+	water.set_shader_parameter("height_high", 1.4)
+	water.set_shader_parameter("flow_speed", 0.85)
+	water.set_shader_parameter("foam_amount", 0.07)
+	water.set_shader_parameter("crest_from", 0.55)
+	water.set_shader_parameter("crest_span", 1.3)
+	water.set_shader_parameter("sun_power", 1.0)
+	water.set_shader_parameter("flat_mode", false)
 	materials["water"] = water
 
 	materials["water_deep"] = Palette.standard(Color("#031a24"), Color("#06323c"), 0.06, 0.1, 0.75)
@@ -123,8 +130,8 @@ func _build_materials() -> void:
 	materials["curtain_foam"] = Palette.neon(Palette.FOAM, 3.0)
 	materials["jelly"] = Palette.glass(Palette.MINT.lerp(Palette.CYAN, 0.5), 0.32)
 	materials["jelly_glow"] = Palette.neon(Palette.CYAN, 2.4)
-	materials["shell"] = Palette.standard(Color("#ffe9c4"), Palette.GOLD, 1.4, 0.15, 0.25)
-	materials["shell_core"] = Palette.neon(Color("#fff6d8"), 4.0)
+	materials["shell"] = Palette.standard(Color("#ffe9c4"), Palette.GOLD, 1.2, 0.15, 0.25)
+	materials["shell_core"] = Palette.neon(Color("#ffe2a0"), 1.6)
 	materials["palm"] = Palette.standard(Color("#134a43"), Color("#0c3b36"), 0.08, 0.0, 0.8)
 	materials["palm_trunk"] = Palette.standard(Color("#4a3428"), Color("#3a2a20"), 0.0, 0.0, 0.9)
 	materials["island"] = Palette.standard(Color("#0a232b"), Color("#0b3a44"), 0.14, 0.0, 0.9)
@@ -147,15 +154,7 @@ func _build_materials() -> void:
 
 
 func _build_assets() -> void:
-	var surface := PlaneMesh.new()
-	surface.size = Vector2(W, L)
-	surface.subdivide_width = 4
-	surface.subdivide_depth = 2
-	assets["surface"] = surface
-
-	var volume := BoxMesh.new()
-	volume.size = Vector3(W, 0.7, L)
-	assets["volume"] = volume
+	assets["surface"] = _build_surface_mesh()
 
 	var foam_line := PlaneMesh.new()
 	foam_line.size = Vector2(0.14, L)
@@ -382,18 +381,62 @@ func _can_open_gap(d0: float) -> bool:
 
 func _build_water(root: Node3D, d0: float) -> void:
 	var center := Vector3(0, 0, -d0 - L * 0.5)
-	_mesh(assets["surface"], materials["water"], root, center + Vector3(0, 0.02, 0), Vector3.ZERO, false)
-	_mesh(assets["volume"], materials["water_deep"], root, center + Vector3(0, -0.35, 0), Vector3.ZERO, false)
-	for x in [-1.175, 1.175]:
-		_mesh(assets["foam_line"], materials["foam"], root,
-			center + Vector3(x, 0.07, 0), Vector3.ZERO, false)
-	for side in [-1.0, 1.0]:
-		_mesh(assets["foam_edge"], materials["foam"], root,
-			center + Vector3(side * (HALF_W - 0.28), 0.08, 0), Vector3.ZERO, false)
-	_mesh(assets["foam_edge"], materials["foam"], root,
-		center + Vector3(HALF_W - 0.08, 0.16, 0), Vector3.ZERO, false,
-		Vector3(1.2, 1.0, 1.0))
+	_mesh(assets["surface"], materials["water"], root, center, Vector3.ZERO, false)
+	# Ligne d'écume au creux : repère visuel du bas de la face.
+	var trough_x := -10.0
+	_mesh(assets["foam_line"], materials["foam"], root,
+		center + Vector3(trough_x, Wave.height_at(trough_x) + 0.05, 0),
+		Vector3(0, 0, Wave.tilt_at(trough_x)), false)
 	_add_floor_range(d0, d0 + L)
+
+
+## Face de la vague pour un module : la même courbe que la lèvre du décor,
+## si bien que la surface jouable et le mur se raccordent sans arête.
+func _build_surface_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var xs: Array[float] = [Wave.TRACK_X_MIN]
+	for p in Wave.PROFILE:
+		if p.x > Wave.TRACK_X_MIN + 0.01 and p.x < Wave.TRACK_X_MAX - 0.01:
+			xs.append(p.x)
+	xs.append(Wave.TRACK_X_MAX)
+	var z_steps := 4
+	var span := Wave.TRACK_X_MAX - Wave.TRACK_X_MIN
+	for iz in z_steps:
+		var z0 := L * 0.5 - float(iz) * L / float(z_steps)
+		var z1 := z0 - L / float(z_steps)
+		var v0 := (L * 0.5 - z0) / L
+		var v1 := (L * 0.5 - z1) / L
+		for i in xs.size() - 1:
+			var x0: float = xs[i]
+			var x1: float = xs[i + 1]
+			var u0 := (x0 - Wave.TRACK_X_MIN) / span
+			var u1 := (x1 - Wave.TRACK_X_MIN) / span
+			_add_face_quad(st,
+				Vector3(x0, Wave.height_at(x0), z0),
+				Vector3(x1, Wave.height_at(x1), z0),
+				Vector3(x0, Wave.height_at(x0), z1),
+				Vector3(x1, Wave.height_at(x1), z1),
+				Vector2(u0, v0), Vector2(u1, v0),
+				Vector2(u0, v1), Vector2(u1, v1))
+	st.generate_normals()
+	return st.commit()
+
+
+func _add_face_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3,
+		ua: Vector2, ub: Vector2, uc: Vector2, ud: Vector2) -> void:
+	st.set_uv(ua)
+	st.add_vertex(a)
+	st.set_uv(ub)
+	st.add_vertex(b)
+	st.set_uv(uc)
+	st.add_vertex(c)
+	st.set_uv(ub)
+	st.add_vertex(b)
+	st.set_uv(ud)
+	st.add_vertex(d)
+	st.set_uv(uc)
+	st.add_vertex(c)
 
 
 func _add_floor_range(start_d: float, end_d: float) -> void:
@@ -409,13 +452,13 @@ func _add_floor_range(start_d: float, end_d: float) -> void:
 func _build_reef(root: Node3D, d0: float) -> void:
 	var center := Vector3(0, 0, -d0 - L * 0.5)
 	_mesh(assets["reef_shelf"], materials["reef"], root,
-		center + Vector3(0, -1.45, 0), Vector3.ZERO, false)
+		center + Vector3(0, -1.05, 0), Vector3.ZERO, false)
 	for i in 4:
 		var x := rng.randf_range(-HALF_W + 1.2, HALF_W - 1.2)
 		var z := -d0 - rng.randf_range(0.5, L - 0.5)
 		var scale := rng.randf_range(0.7, 1.5)
 		_mesh(assets["rock"], materials["rock_wet"], root,
-			Vector3(x, -1.35, z),
+			Vector3(x, -0.85, z),
 			Vector3(rng.randf_range(-0.12, 0.12), rng.randf() * TAU, rng.randf_range(-0.18, 0.18)),
 			false, Vector3(scale, scale * 0.7, scale))
 
@@ -505,7 +548,8 @@ func _spawn_coin_arc(x: float, start_d: float, span: float, count: int, apex: fl
 
 func _spawn_coin(x: float, y: float, d: float) -> void:
 	var node := Node3D.new()
-	node.position = Vector3(x, y, -d)
+	var base := Wave.height_at(x)
+	node.position = Vector3(x, base + y, -d)
 	add_child(node)
 	var shell := _mesh(assets["shell"], materials["shell"], node, Vector3.ZERO,
 		Vector3(0.2, 0, 0.15), false, Vector3(1.15, 0.55, 1.0))
@@ -513,13 +557,13 @@ func _spawn_coin(x: float, y: float, d: float) -> void:
 	var rim := _mesh(assets["shell_rim"], materials["shell_core"], node, Vector3.ZERO,
 		Vector3(PI * 0.5, 0, 0), false, Vector3(1.05, 1.0, 1.05))
 	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_halo(node, Vector3.ZERO, 1.0, Palette.GOLD, 0.45, 2.0)
+	_halo(node, Vector3.ZERO, 0.8, Palette.GOLD, 0.28, 2.0)
 	coins.append({
 		"node": node,
 		"d": d,
 		"x": x,
-		"base_y": y,
-		"y": y,
+		"base_y": base + y,
+		"rel_y": y,
 		"phase": rng.randf() * TAU,
 		"taken": false,
 	})
@@ -528,7 +572,8 @@ func _spawn_coin(x: float, y: float, d: float) -> void:
 func _spawn_obstacle(type: String, lane: int, d: float) -> void:
 	var node := Node3D.new()
 	var lane_x: float = LANES[lane]
-	node.position = Vector3(lane_x, 0, -d)
+	var base := Wave.height_at(lane_x)
+	node.position = Vector3(lane_x, base, -d)
 	add_child(node)
 	var data := {
 		"node": node,
@@ -538,7 +583,7 @@ func _spawn_obstacle(type: String, lane: int, d: float) -> void:
 		"d": d,
 		"passed": false,
 		"grazed": false,
-		"base_y": 0.0,
+		"base_y": base,
 		"phase": rng.randf() * TAU,
 		"half_w": 0.6,
 		"half_z": 0.5,
@@ -612,7 +657,6 @@ func _spawn_obstacle(type: String, lane: int, d: float) -> void:
 			data["half_z"] = 0.46
 			data["y_min"] = 0.5
 			data["y_max"] = 1.6
-			data["base_y"] = 0.0
 		"tube":
 			var tube_scale := clampf(1.0 + d * 0.018 / 13.0, 0.85, 1.35)
 			var tube_radius := 0.45 * tube_scale
@@ -652,9 +696,9 @@ func _spawn_obstacle(type: String, lane: int, d: float) -> void:
 
 func _maybe_decor(root: Node3D, index: int, d0: float) -> void:
 	if index % 9 == 3:
-		var side := -1.0 if rng.randf() < 0.65 else 1.0
+		# Les îlots restent au large : jamais dans la lèvre, à droite.
 		var islet := Node3D.new()
-		var at := Vector3(side * rng.randf_range(8.5, 13.0), 0.1, -d0 - 2.0)
+		var at := Vector3(-rng.randf_range(9.0, 15.0), -2.4, -d0 - 2.0)
 		islet.position = at
 		add_child(islet)
 		_mesh(assets["islet"], materials["island"], islet,
@@ -673,7 +717,7 @@ func _maybe_decor(root: Node3D, index: int, d0: float) -> void:
 
 	if index % 7 == 2:
 		var buoy := Node3D.new()
-		var at := Vector3(5.1, 0.35, -d0 - rng.randf_range(1.0, 4.0))
+		var at := Vector3(-6.0, Wave.height_at(-6.0) + 0.3, -d0 - rng.randf_range(1.0, 4.0))
 		buoy.position = at
 		add_child(buoy)
 		_mesh(assets["buoy"], materials["buoy"], buoy, Vector3.ZERO, Vector3.ZERO, false)

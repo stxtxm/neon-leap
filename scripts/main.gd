@@ -11,26 +11,26 @@ const AudioManager = preload("res://scripts/audio_manager.gd")
 const SaveData = preload("res://scripts/save_data.gd")
 const Updater = preload("res://scripts/updater.gd")
 const Palette = preload("res://scripts/palette.gd")
+const Wave = preload("res://scripts/wave.gd")
 
 enum State { TITLE, PLAYING, PAUSED, DEAD }
 
-# Caméra latérale type YourRiding : le monde reste en 3D, mais on regarde la
-# piste depuis le côté (-X, face visible de la vague). L'avant-course part
-# vers la gauche de l'écran, le steering (runner.x) monte/descend à l'écran
-# comme sur la face d'une vague.
-const CAM_SIDE := -11.0
-const CAM_UP := 3.4
-const CAM_BACK := 1.8
-const CAM_FOLLOW_X := 0.9
-const LOOK_FOLLOW_X := 0.45
-const LOOK_BASE_X := -1.0
-const LOOK_Y := 0.4
-const LOOK_AHEAD := -1.5
+# Caméra poursuite type YourRiding : derrière l'épaule côté large, la lèvre
+# monte à droite de l'écran et le soleil resta devant. Le steering (runner.x)
+# déplace le surfeur sur la face, vers la lèvre ou vers le creux.
+const CAM_SIDE := 2.1
+const CAM_HEIGHT := 2.15
+const CAM_DIST := 6.0
+const LOOK_SIDE := 1.0
+const LOOK_HEIGHT := -0.7
+const LOOK_AHEAD := 8.0
 const BASE_FOV := 60.0
 
 const BASE_SPEED := 13.0
 const MAX_SPEED := 32.0
 const SPEED_PER_METER := 0.018
+## Rendement de la descente sur la face : pomper vers le creux relance le run.
+const TRIM_GAIN := 0.08
 const RUSH_SPEED := 1.36
 const RUSH_DURATION := 6.0
 const SECTOR_LENGTH := 420.0
@@ -46,6 +46,7 @@ const RIDE_FLOW_BOOST := 8.0
 var state := State.TITLE
 var distance := 0.0
 var speed := BASE_SPEED
+var trim := 0.0
 var score := 0
 var bonus_score := 0
 var coins := 0
@@ -163,9 +164,16 @@ func _build_camera() -> void:
 	camera_rig.add_child(camera)
 	camera.current = true
 
-	camera_rig.position = Vector3(CAM_SIDE, CAM_UP, runner.position.z + CAM_BACK)
+	camera_rig.position = Vector3(
+		runner.position.x - CAM_SIDE,
+		runner.position.y + CAM_HEIGHT,
+		runner.position.z + CAM_DIST)
 	camera_rig.look_at(
-		Vector3(LOOK_BASE_X, LOOK_Y, runner.position.z + LOOK_AHEAD), Vector3.UP)
+		Vector3(
+			runner.position.x + LOOK_SIDE,
+			runner.position.y + LOOK_HEIGHT,
+			runner.position.z - LOOK_AHEAD),
+		Vector3.UP)
 
 
 # ---------------------------------------------------------------- boucle
@@ -197,17 +205,23 @@ func _process(delta: float) -> void:
 func _process_playing(delta: float) -> void:
 	var target_speed := minf(MAX_SPEED, BASE_SPEED + distance * SPEED_PER_METER)
 
+	# Physique de face : descendre la pente vers le creux relance la planche et
+	# remonter la lèvre coûte le bonus. Un carve rectiligne ne charge rien.
+	var descent := clampf(-Wave.slope_at(runner.x) * runner.steer_velocity, 0.0, 5.0)
+	trim = lerpf(trim, descent, minf(1.0, delta * 3.5))
+	var trim_boost := 1.0 + trim * TRIM_GAIN
+
 	if rush_time > 0.0:
 		rush_time = maxf(0.0, rush_time - delta)
 		rush_charge = 100.0 * rush_time / RUSH_DURATION
-		speed = target_speed * RUSH_SPEED
+		speed = target_speed * trim_boost * RUSH_SPEED
 		if rush_time <= 0.0:
 			_end_rush()
 	else:
-		speed = target_speed
+		speed = target_speed * trim_boost
 		if rush_charge >= 100.0:
 			_start_rush()
-			speed = target_speed * RUSH_SPEED
+			speed = target_speed * trim_boost * RUSH_SPEED
 
 	var steer := touch_steer if touch_active else Input.get_axis("ui_left", "ui_right")
 	runner.set_steer(steer)
@@ -266,35 +280,35 @@ func _process_playing(delta: float) -> void:
 
 
 func _update_camera(delta: float) -> void:
+	var focus: Vector3 = runner.position
+	var speed_fx := _speed_intensity()
 	var cam_pos := Vector3(
-		CAM_SIDE + runner.position.x * CAM_FOLLOW_X,
-		CAM_UP,
-		runner.position.z + CAM_BACK,
+		focus.x - CAM_SIDE - speed_fx * 0.5,
+		focus.y + CAM_HEIGHT,
+		focus.z + CAM_DIST + speed_fx * 0.8,
+	)
+	var look := Vector3(
+		focus.x + LOOK_SIDE,
+		focus.y + LOOK_HEIGHT,
+		focus.z - LOOK_AHEAD,
 	)
 	if state == State.TITLE:
-		cam_pos.x += sin(elapsed * 0.4) * 0.3
-		cam_pos.y += sin(elapsed * 0.63) * 0.1
-		cam_pos.z += sin(elapsed * 0.31) * 0.4
+		# Présentation trois-quarts : surfeur, face de vague et couchant.
+		cam_pos = Vector3(
+			focus.x - 4.8 + sin(elapsed * 0.22) * 1.0,
+			focus.y + 3.2 + sin(elapsed * 0.37) * 0.3,
+			focus.z + 6.6 + cos(elapsed * 0.18) * 0.8,
+		)
+		look = Vector3(focus.x + 1.4, focus.y + 1.0, focus.z - 9.0)
 	elif state == State.PLAYING:
-		cam_pos.y += sin(elapsed * 1.15) * 0.05 + _speed_intensity() * 0.04
+		cam_pos.y += sin(elapsed * 1.15) * 0.04 + speed_fx * 0.05
 
 	camera_rig.position = camera_rig.position.lerp(cam_pos, minf(1.0, delta * 6.0))
-
-	var look_y := LOOK_Y
-	if state == State.PLAYING:
-		look_y += runner.position.y * 0.12
-	camera_rig.look_at(
-		Vector3(
-			runner.position.x * LOOK_FOLLOW_X + LOOK_BASE_X,
-			look_y,
-			runner.position.z + LOOK_AHEAD,
-		),
-		Vector3.UP,
-	)
+	camera_rig.look_at(look, Vector3.UP)
 
 	var target_fov := BASE_FOV
 	if state == State.PLAYING:
-		target_fov += _speed_intensity() * 7.0 + absf(runner.carve) * 2.0
+		target_fov += speed_fx * 8.0 + absf(runner.carve) * 2.0
 		if rush_time > 0.0:
 			target_fov += 4.0
 	camera.fov = lerpf(camera.fov, target_fov, minf(1.0, delta * 2.5))
@@ -346,6 +360,7 @@ func _reset_run() -> void:
 	combo_timer = 0.0
 	rush_charge = 0.0
 	rush_time = 0.0
+	trim = 0.0
 	sector = 0
 	over_shown = false
 	over_delay = 0.0
@@ -499,7 +514,7 @@ func _check_coins(step: float) -> void:
 			continue
 		if absf(float(coin["x"]) - runner.x) > 0.82:
 			continue
-		var coin_y := float(coin["base_y"])
+		var coin_y := float(coin["rel_y"])
 		if coin_y < runner.y - 0.25 or coin_y > top + 0.35:
 			continue
 

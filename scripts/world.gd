@@ -3,21 +3,15 @@ extends Node3D
 ## écume, îles lointaines, nuages et mouettes.
 
 const Palette = preload("res://scripts/palette.gd")
+const Wave = preload("res://scripts/wave.gd")
 const SKY_SHADER = preload("res://shaders/sky.gdshader")
 const WATER_SHADER = preload("res://shaders/water.gdshader")
-const WAVE_SHADER = preload("res://shaders/wave.gdshader")
 const FOAM_SHADER = preload("res://shaders/foam.gdshader")
 
-const WALL_PROFILE := [
-	Vector2(6.8, -1.2),
-	Vector2(7.6, 0.9),
-	Vector2(8.4, 3.1),
-	Vector2(8.5, 5.3),
-	Vector2(7.3, 7.2),
-	Vector2(4.8, 8.3),
-	Vector2(1.8, 8.8),
-	Vector2(-1.2, 8.9),
-]
+## La lèvre commence juste sous le bord de la face jouable (léger recouvrement
+## pour masquer la couture).
+const WALL_X_START := 2.85
+const OCEAN_Y := -2.78
 
 var env: WorldEnvironment
 var sky_material: ShaderMaterial
@@ -25,7 +19,6 @@ var ocean: MeshInstance3D
 var ocean_material: ShaderMaterial
 var wall_root: Node3D
 var wall_material: ShaderMaterial
-var crest_material: StandardMaterial3D
 var islands_root: Node3D
 var clouds_root: Node3D
 var gulls_root: Node3D
@@ -92,10 +85,10 @@ func _build_environment() -> void:
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	environment.tonemap_exposure = 1.15
 	environment.fog_enabled = true
-	environment.fog_light_color = Color("#ff9e7a")
-	environment.fog_light_energy = 0.5
-	environment.fog_density = 0.0045
-	environment.fog_sky_affect = 0.2
+	environment.fog_light_color = Color("#ffa57f")
+	environment.fog_light_energy = 0.55
+	environment.fog_density = 0.0036
+	environment.fog_sky_affect = 0.25
 	environment.adjustment_enabled = true
 	environment.adjustment_saturation = 1.08
 	environment.adjustment_contrast = 1.03
@@ -105,45 +98,52 @@ func _build_environment() -> void:
 
 
 func _build_lights() -> void:
+	# Soleil bas devant la vague : la face est en contre-jour et la lèvre s'allume.
 	var key := DirectionalLight3D.new()
-	key.rotation_degrees = Vector3(-35, -20, 0)
+	key.name = "SunLight"
 	key.light_color = Color("#ffd0a8")
-	key.light_energy = 1.3
+	key.light_energy = 1.35
 	key.shadow_enabled = true
 	key.directional_shadow_max_distance = 60.0
 	key.shadow_bias = 0.04
 	key.shadow_normal_bias = 0.8
 	add_child(key)
+	key.look_at_from_position(Vector3.ZERO, Vector3(0.14, -0.26, 1.0), Vector3.UP)
 
+	# Remplissage froid côté caméra pour garder le surfeur lisible.
 	var fill := DirectionalLight3D.new()
-	fill.rotation_degrees = Vector3(-15, 150, 0)
+	fill.name = "FillLight"
+	fill.rotation_degrees = Vector3(-18, 160, 0)
 	fill.light_color = Color("#5fe6e0")
-	fill.light_energy = 0.55
+	fill.light_energy = 0.9
 	fill.shadow_enabled = false
 	add_child(fill)
 
 
 func _build_ocean() -> void:
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(700, 700)
-	plane.subdivide_width = 20
-	plane.subdivide_depth = 20
+	plane.size = Vector2(900, 900)
+	plane.subdivide_width = 24
+	plane.subdivide_depth = 24
 	ocean_material = ShaderMaterial.new()
 	ocean_material.shader = WATER_SHADER
-	ocean_material.set_shader_parameter("deep_color", Color("#052b38"))
-	ocean_material.set_shader_parameter("shallow_color", Color("#0c6572"))
+	ocean_material.set_shader_parameter("deep_color", Color("#031c26"))
+	ocean_material.set_shader_parameter("mid_color", Color("#084e59"))
+	ocean_material.set_shader_parameter("crest_color", Color("#35b8b3"))
 	ocean_material.set_shader_parameter("foam_color", Palette.FOAM)
 	ocean_material.set_shader_parameter("sun_color", Color("#ffd9a0"))
 	ocean_material.set_shader_parameter("accent_color", accent)
 	ocean_material.set_shader_parameter("flow_speed", 0.35)
-	ocean_material.set_shader_parameter("foam_amount", 0.16)
-	ocean_material.set_shader_parameter("wave_strength", 0.16)
-	ocean_material.set_shader_parameter("use_edges", false)
+	ocean_material.set_shader_parameter("foam_amount", 0.06)
+	ocean_material.set_shader_parameter("crest_from", 40.0)
+	ocean_material.set_shader_parameter("crest_span", 10.0)
+	ocean_material.set_shader_parameter("sun_power", 1.25)
+	ocean_material.set_shader_parameter("flat_mode", true)
 	ocean = MeshInstance3D.new()
 	ocean.name = "Ocean"
 	ocean.mesh = plane
 	ocean.material_override = ocean_material
-	ocean.position = Vector3(0, -2.6, -170)
+	ocean.position = Vector3(0, OCEAN_Y, -190)
 	ocean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ocean)
 
@@ -154,15 +154,21 @@ func _build_wave() -> void:
 	add_child(wall_root)
 
 	wall_material = ShaderMaterial.new()
-	wall_material.shader = WAVE_SHADER
-	wall_material.set_shader_parameter("deep_color", Color("#04212e"))
-	wall_material.set_shader_parameter("mid_color", Color("#0a6570"))
-	wall_material.set_shader_parameter("crest_color", Color("#2fd8c8"))
+	wall_material.shader = WATER_SHADER
+	wall_material.set_shader_parameter("deep_color", Color("#02141d"))
+	wall_material.set_shader_parameter("mid_color", Color("#07434e"))
+	wall_material.set_shader_parameter("crest_color", Color("#35b8b3"))
 	wall_material.set_shader_parameter("foam_color", Palette.FOAM)
-	wall_material.set_shader_parameter("rim_color", accent)
 	wall_material.set_shader_parameter("sun_color", Color("#ffd9a0"))
-	wall_material.set_shader_parameter("foam_amount", 0.7)
-	wall_material.set_shader_parameter("flow_speed", 0.45)
+	wall_material.set_shader_parameter("accent_color", accent)
+	wall_material.set_shader_parameter("height_low", 1.1)
+	wall_material.set_shader_parameter("height_high", 3.9)
+	wall_material.set_shader_parameter("flow_speed", 0.55)
+	wall_material.set_shader_parameter("foam_amount", 0.18)
+	wall_material.set_shader_parameter("crest_from", 4.9)
+	wall_material.set_shader_parameter("crest_span", 1.7)
+	wall_material.set_shader_parameter("sun_power", 1.0)
+	wall_material.set_shader_parameter("flat_mode", false)
 
 	var wall := MeshInstance3D.new()
 	wall.name = "WaveWall"
@@ -171,72 +177,45 @@ func _build_wave() -> void:
 	wall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	wall_root.add_child(wall)
 
-	crest_material = StandardMaterial3D.new()
-	crest_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	crest_material.albedo_color = Color(0.9, 1.0, 1.0, 0.9)
-	crest_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	crest_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	crest_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	crest_material.emission_enabled = true
-	crest_material.emission = Palette.FOAM
-	crest_material.emission_energy_multiplier = 1.4
-	crest_material.disable_receive_shadows = true
-
-	var crest := MeshInstance3D.new()
-	crest.name = "Crest"
-	crest.mesh = _make_crest_mesh()
-	crest.material_override = crest_material
-	crest.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	wall_root.add_child(crest)
+	# L'écume de lèvre est portée par le shader de la vague : un ruban séparé
+	# traversait tout l'écran et faisait un faisceau blanc depuis le soleil.
 
 
 func _make_wave_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var start := 0
+	for i in Wave.PROFILE.size():
+		if Wave.PROFILE[i].x >= WALL_X_START:
+			start = i
+			break
+	var xs: Array[float] = [WALL_X_START]
+	for i in range(start, Wave.PROFILE.size()):
+		xs.append(Wave.PROFILE[i].x)
 	var z_start := 40.0
 	var z_end := -250.0
 	var step := 6.0
 	var z_steps := int((z_start - z_end) / step)
-	var profile_count := WALL_PROFILE.size()
+	var count := xs.size()
 	for iz in z_steps:
 		var z0 := z_start - float(iz) * step
 		var z1 := z0 - step
-		for i in profile_count - 1:
-			var p0: Vector2 = WALL_PROFILE[i]
-			var p1: Vector2 = WALL_PROFILE[i + 1]
-			var u0 := float(i) / float(profile_count - 1)
-			var u1 := float(i + 1) / float(profile_count - 1)
-			var v0 := (z_start - z0) / 8.0
-			var v1 := (z_start - z1) / 8.0
-			var a := Vector3(p0.x, p0.y, z0)
-			var b := Vector3(p1.x, p1.y, z0)
-			var c := Vector3(p0.x, p0.y, z1)
-			var d := Vector3(p1.x, p1.y, z1)
-			_add_quad(st, a, b, c, d,
+		var v0 := (z_start - z0) / 8.0
+		var v1 := (z_start - z1) / 8.0
+		for i in count - 1:
+			var x0 := xs[i]
+			var x1 := xs[i + 1]
+			# La base se glisse sous la face jouable pour masquer la couture.
+			var y0 := Wave.height_at(x0) - (0.03 if i == 0 else 0.0)
+			var y1 := Wave.height_at(x1)
+			var u0 := float(i) / float(count - 1)
+			var u1 := float(i + 1) / float(count - 1)
+			_add_quad(st,
+				Vector3(x0, y0, z0), Vector3(x1, y1, z0),
+				Vector3(x0, y0, z1), Vector3(x1, y1, z1),
 				Vector2(u0, v0), Vector2(u1, v0),
 				Vector2(u0, v1), Vector2(u1, v1))
-	return st.commit()
-
-
-func _make_crest_mesh() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var crest_point: Vector2 = WALL_PROFILE[WALL_PROFILE.size() - 1]
-	var z_start := 40.0
-	var z_end := -250.0
-	var step := 6.0
-	var z_steps := int((z_start - z_end) / step)
-	for iz in z_steps:
-		var z0 := z_start - float(iz) * step
-		var z1 := z0 - step
-		var y0 := crest_point.y + 0.16 + sin(z0 * 0.08) * 0.22
-		var y1 := crest_point.y + 0.16 + sin(z1 * 0.08) * 0.22
-		var a := Vector3(crest_point.x - 0.55, y0, z0)
-		var b := Vector3(crest_point.x + 0.55, y0, z0)
-		var c := Vector3(crest_point.x - 0.55, y1, z1)
-		var d := Vector3(crest_point.x + 0.55, y1, z1)
-		_add_quad(st, a, b, c, d,
-			Vector2(0, 0), Vector2(1, 0), Vector2(0, 1), Vector2(1, 1))
+	st.generate_normals()
 	return st.commit()
 
 
@@ -263,11 +242,12 @@ func _build_islands() -> void:
 
 	var rock := Palette.standard(Color("#082630"), Color("#0b3a44"), 0.12, 0.0, 0.9)
 	rock.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	# Les îles peuplent le large, à gauche de la vague (la droite est la lèvre).
 	var configs := [
-		Vector3(-150, -2, -20),
-		Vector3(-72, -2, -40),
-		Vector3(95, -2, -30),
-		Vector3(170, -2, -10),
+		Vector3(-195, -2, -30),
+		Vector3(-120, -2, -55),
+		Vector3(-58, -2, -95),
+		Vector3(-235, -2, -120),
 	]
 	for at in configs:
 		var island := MeshInstance3D.new()
@@ -289,7 +269,7 @@ func _build_islands() -> void:
 	var tower_mat := Palette.standard(Color("#f4e7d2"), Color("#ffb37a"), 0.15, 0.05, 0.6)
 	var band_mat := Palette.standard(Color("#ff6b6b"), Color("#ff6b6b"), 0.4, 0.05, 0.5)
 	var lamp_mat := Palette.neon(Palette.GOLD, 3.0)
-	var base := Vector3(95, 6.0, -30)
+	var base := Vector3(-120, 6.0, -55)
 	for i in 4:
 		var band := MeshInstance3D.new()
 		var cylinder := CylinderMesh.new()
@@ -341,9 +321,9 @@ func _build_clouds() -> void:
 		cloud.material_override = Palette.glow_material(
 			Color(1.0, 0.56, 0.42, 0.30), 0.32, 2.0)
 		cloud.position = Vector3(
-			rng.randf_range(-120.0, 120.0),
+			rng.randf_range(-150.0, 90.0),
 			rng.randf_range(16.0, 32.0),
-			rng.randf_range(-260.0, -160.0))
+			rng.randf_range(-220.0, -120.0))
 		cloud.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		clouds_root.add_child(cloud)
 		clouds.append({
@@ -429,7 +409,7 @@ func _build_particles() -> void:
 	mist.lifetime = 6.0
 	mist.preprocess = 6.0
 	mist.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	mist.emission_box_extents = Vector3(11.0, 1.6, 18.0)
+	mist.emission_box_extents = Vector3(2.4, 1.0, 16.0)
 	mist.direction = Vector3(0, 1, 0)
 	mist.spread = 35.0
 	mist.gravity = Vector3(0, 0.02, 0)
@@ -441,7 +421,7 @@ func _build_particles() -> void:
 	mist.mesh = mist_quad
 	mist.material_override = mist_material
 	mist.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mist.position = Vector3(0, 1.4, -20)
+	mist.position = Vector3(2.6, 1.6, -20)
 	add_child(mist)
 
 	var spray_quad := QuadMesh.new()
@@ -456,7 +436,7 @@ func _build_particles() -> void:
 	crest_spray.lifetime = 3.2
 	crest_spray.preprocess = 3.2
 	crest_spray.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	crest_spray.emission_box_extents = Vector3(3.0, 0.5, 18.0)
+	crest_spray.emission_box_extents = Vector3(2.0, 0.35, 16.0)
 	crest_spray.direction = Vector3(0, 0.6, 0.2)
 	crest_spray.spread = 65.0
 	crest_spray.gravity = Vector3(0, -1.2, 0)
@@ -468,7 +448,7 @@ func _build_particles() -> void:
 	crest_spray.mesh = spray_quad
 	crest_spray.material_override = crest_material_particles
 	crest_spray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	crest_spray.position = Vector3(3.6, 8.0, -24)
+	crest_spray.position = Vector3(2.6, 6.1, -16)
 	add_child(crest_spray)
 
 
@@ -491,19 +471,19 @@ func _build_horizon_foam() -> void:
 
 func update_focus(player_z: float) -> void:
 	if ocean != null:
-		ocean.position.z = player_z - 170.0
+		ocean.position.z = player_z - 190.0
 	if wall_root != null:
 		wall_root.position.z = player_z
 	if islands_root != null:
-		islands_root.position.z = player_z - 250.0
+		islands_root.position.z = player_z - 160.0
 	if clouds_root != null:
-		clouds_root.position.z = player_z - 200.0
+		clouds_root.position.z = player_z - 60.0
 	if gulls_root != null:
 		gulls_root.position.z = player_z - 70.0
 	if mist != null:
 		mist.position.z = player_z - 20.0
 	if crest_spray != null:
-		crest_spray.position.z = player_z - 24.0
+		crest_spray.position.z = player_z - 16.0
 	if horizon_foam != null:
 		horizon_foam.position.z = player_z - 236.0
 
@@ -515,12 +495,10 @@ func set_accent(color: Color) -> void:
 	if ocean_material != null:
 		ocean_material.set_shader_parameter("accent_color", color)
 	if wall_material != null:
-		wall_material.set_shader_parameter("rim_color", color.lerp(Palette.FOAM, 0.35))
+		wall_material.set_shader_parameter("accent_color", color.lerp(Palette.FOAM, 0.35))
 	if mist_material != null:
 		mist_material.set_shader_parameter("tint", color.lerp(Palette.FOAM, 0.55))
 	if crest_material_particles != null:
 		crest_material_particles.set_shader_parameter("tint", color.lerp(Palette.FOAM, 0.45))
-	if crest_material != null:
-		crest_material.emission = color.lerp(Palette.FOAM, 0.6)
 	if lighthouse_glow != null:
 		lighthouse_glow.set_shader_parameter("tint", color.lerp(Palette.GOLD, 0.5))

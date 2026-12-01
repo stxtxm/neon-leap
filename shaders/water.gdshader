@@ -1,46 +1,87 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled;
 
-uniform vec3 deep_color : source_color = vec3(0.008, 0.10, 0.15);
-uniform vec3 shallow_color : source_color = vec3(0.04, 0.52, 0.60);
-uniform vec3 foam_color : source_color = vec3(0.85, 1.0, 1.0);
-uniform vec3 sun_color : source_color = vec3(1.0, 0.80, 0.50);
-uniform vec3 accent_color : source_color = vec3(0.39, 0.96, 0.90);
-uniform float flow_speed = 0.7;
-uniform float foam_amount = 0.35;
-uniform float wave_strength = 0.07;
-uniform bool use_edges = true;
+// Eau partagée par la face jouable et la lèvre de la vague. La couleur suit la
+// hauteur réelle du monde, l'écume descend la face et le soleil accroche la
+// normale du mesh (glitter + frésnel chaud).
+
+uniform vec3 deep_color : source_color = vec3(0.012, 0.13, 0.18);
+uniform vec3 mid_color : source_color = vec3(0.04, 0.42, 0.48);
+uniform vec3 crest_color : source_color = vec3(0.30, 0.92, 0.86);
+uniform vec3 foam_color : source_color = vec3(0.92, 1.0, 1.0);
+uniform vec3 sun_color : source_color = vec3(1.0, 0.80, 0.52);
+uniform vec3 accent_color : source_color = vec3(0.37, 0.96, 0.90);
+uniform float height_low = -2.4;
+uniform float height_high = 1.4;
+uniform float flow_speed = 0.6;
+uniform float foam_amount = 0.4;
+uniform float crest_from = 0.6;
+uniform float crest_span = 1.6;
+uniform float sun_power = 1.0;
 uniform float opacity = 1.0;
+uniform bool flat_mode = false;
 
 varying vec3 v_world;
-varying vec2 v_uv;
+varying vec3 v_normal_world;
+
+float hash12(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
 
 void vertex() {
 	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	v_uv = UV;
-	float swell = sin(v_world.z * 0.55 - TIME * 1.25 + v_world.x * 0.35);
-	VERTEX.y += swell * wave_strength;
+	v_normal_world = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	// Petite houle : la surface respire sans décrocher le surfeur.
+	float swell = sin(v_world.z * 0.42 - TIME * 0.85 + v_world.x * 0.2);
+	VERTEX.y += swell * 0.045;
 }
 
 void fragment() {
 	float t = TIME * flow_speed;
-	float band = sin(v_world.z * 0.85 - t * 2.0 + sin(v_world.x * 0.22) * 3.0) * 0.5 + 0.5;
-	float fine = sin(v_world.z * 4.0 + v_world.x * 1.6 - t * 3.4) * 0.5 + 0.5;
-	float depth = band * 0.6 + fine * 0.25 + 0.15;
-	vec3 col = mix(deep_color, shallow_color, depth);
+	float h = v_world.y;
+	// Loin de la caméra, on coupe le détail fin pour éviter le moiré.
+	float dist = length(CAMERA_POSITION_WORLD - v_world);
+	float detail = 1.0 - smoothstep(25.0, 110.0, dist);
 
-	float foam = smoothstep(0.62, 0.95, band * 0.75 + fine * 0.45) * foam_amount;
-	if (use_edges) {
-		float edge = smoothstep(0.43, 0.5, abs(v_uv.x - 0.5));
-		foam += edge * 0.55;
+	float depth = smoothstep(height_low, height_high, h);
+	float band = sin(v_world.z * 0.34 + v_world.x * 0.16 - t * 1.3) * 0.5 + 0.5;
+	float fine = sin(v_world.z * 1.15 + v_world.x * 0.55 - t * 2.6) * 0.5 + 0.5;
+	if (flat_mode) {
+		depth = clamp(0.26 + band * 0.42 + fine * 0.16 * detail, 0.0, 1.0);
 	}
-	col = mix(col, foam_color, clamp(foam, 0.0, 0.85));
 
-	float sparkle = pow(smoothstep(0.86, 1.0, band * fine), 3.0);
-	col += sun_color * sparkle * 0.32;
-	col += accent_color * smoothstep(0.45, 0.0, abs(v_uv.x - 0.5)) * 0.03;
+	vec3 col = mix(deep_color, mid_color, depth);
+	col = mix(col, crest_color, smoothstep(0.72, 1.0, depth) * 0.40);
+
+	// Écume : traînées qui glissent vers l'arrière, puis lèvre qui blanchit.
+	float streaks = sin(v_world.z * 0.28 + v_world.x * 0.10 - t * 1.6
+		+ sin(v_world.x * 0.55) * 1.2) * 0.5 + 0.5;
+	streaks = smoothstep(0.60, 1.0, streaks) * detail;
+	float foam;
+	if (flat_mode) {
+		foam = streaks * foam_amount;
+	} else {
+		foam = streaks * foam_amount * smoothstep(-0.6, 1.0, h);
+	}
+	foam += smoothstep(crest_from, crest_from + crest_span, h) * (0.70 + 0.30 * streaks);
+	col = mix(col, foam_color, clamp(foam, 0.0, 0.88));
+
+	// Soleil bas devant la vague : reflet chaud et glitter brisé.
+	vec3 N = normalize(v_normal_world);
+	vec3 V = normalize(CAMERA_POSITION_WORLD - v_world);
+	vec3 L = normalize(vec3(-0.06, 0.16, -1.0));
+	float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0);
+	vec2 cell = floor(vec2(v_world.z + t * 1.6, v_world.x) * 5.0);
+	float sparkle = hash12(cell) * 0.7 + 0.3;
+	float spec = pow(max(dot(reflect(-L, N), V), 0.0), 420.0);
+	float sheen = pow(max(dot(reflect(-L, N), V), 0.0), 10.0) * 0.08;
+	float glint = spec * sparkle * 2.4 * detail;
+	col += sun_color * (fres * 0.14 + glint + sheen) * sun_power;
+	col += accent_color * fres * 0.08;
 
 	ALBEDO = col;
-	EMISSION = col * 0.20 + sun_color * sparkle * 0.12;
+	EMISSION = col * 0.14 + sun_color * glint * 0.5 * sun_power;
 	ALPHA = opacity;
 }

@@ -9,6 +9,7 @@ signal trick_scored(label: String, points: int)
 signal died(kind: String)
 
 const Palette = preload("res://scripts/palette.gd")
+const Wave = preload("res://scripts/wave.gd")
 const SHADOW_SHADER = preload("res://shaders/shadow.gdshader")
 
 const HALF_WIDTH := 0.36
@@ -351,7 +352,7 @@ func _build_body() -> void:
 	for side in [-1.0, 1.0]:
 		var leg := Node3D.new()
 		# Appuis décalés avant/arrière pour une pose de carve crédible.
-		leg.position = Vector3(0.12 * side, -0.1, -0.12 if side < 0.0 else 0.12)
+		leg.position = Vector3(0.10 * side, -0.1, -0.30 if side < 0.0 else 0.26)
 		pivot.add_child(leg)
 		var shorts := _mesh(CapsuleMesh.new(), shorts_mat, leg)
 		(shorts.mesh as CapsuleMesh).radius = 0.105
@@ -553,7 +554,7 @@ func reset() -> void:
 	idle_phase = 0.0
 	stretch = 0.0
 	death_time = 0.0
-	position = Vector3(0, 0, position.z)
+	position = Vector3(0, Wave.height_at(0.0), position.z)
 	visual.visible = true
 	visual.rotation = Vector3.ZERO
 	visual.scale = Vector3.ONE
@@ -585,7 +586,9 @@ func request_jump() -> bool:
 	if not alive:
 		return false
 	if grounded or coyote > 0.0:
-		_do_jump(JUMP_VELOCITY)
+		# Pop de lèvre : plus on est haut sur la face, plus le saut est gros.
+		var lip := clampf(Wave.height_at(x) / 1.3, 0.0, 1.0)
+		_do_jump(JUMP_VELOCITY * (1.0 + lip * 0.28))
 		grounded = false
 		coyote = 0.0
 		sliding = false
@@ -697,7 +700,7 @@ func tick(delta: float, has_ground: bool, speed: float) -> void:
 	if absf(x) >= CARVE_LIMIT:
 		steer_velocity = 0.0
 	carve = lerpf(carve, steer_input, minf(1.0, delta * 12.0))
-	position = Vector3(x, y, position.z)
+	position = Vector3(x, Wave.height_at(x) + y, position.z)
 
 	if sliding:
 		pivot.position.y = 0.46
@@ -722,13 +725,19 @@ func tick(delta: float, has_ground: bool, speed: float) -> void:
 	_update_trail(delta)
 	shadow.scale = Vector3.ONE * clampf(1.0 - y * 0.16, 0.4, 1.0)
 	shadow.position = Vector3(0, 0.02 - y, 0)
+	shadow.rotation = Vector3(-PI * 0.5, 0.0, Wave.tilt_at(x))
 	spray.emitting = alive and grounded and (speed > 2.0 or absf(carve) > 0.2)
 
 
 func _animate(delta: float, speed: float) -> void:
 	var tilt := clampf(-carve * 0.34, -0.34, 0.34)
-	visual.rotation.z = lerp(visual.rotation.z, tilt, minf(1.0, delta * 12.0))
+	# Le surfeur est couché sur la pente de la vague, plus le carving.
+	var face_tilt := Wave.tilt_at(x) if grounded else 0.0
+	visual.rotation.z = lerp(visual.rotation.z, face_tilt + tilt, minf(1.0, delta * 12.0))
 	pivot.rotation.z = lerp(pivot.rotation.z, -carve * 0.14, minf(1.0, delta * 9.0))
+	# Appuis ouverts : buste tourné vers le large comme un vrai surfer.
+	var body_yaw := -0.5 if grounded else 0.0
+	pivot.rotation.y = lerp(pivot.rotation.y, body_yaw, minf(1.0, delta * 8.0))
 
 	if grounded:
 		visual.rotation.y = lerp(visual.rotation.y, 0.0, minf(1.0, delta * 14.0))
@@ -789,10 +798,11 @@ func _animate(delta: float, speed: float) -> void:
 func _update_trail(delta: float) -> void:
 	if speed_ref > 0.5 and alive and (grounded or y < 0.5):
 		trail_points.append({
-			"pos": Vector3(global_position.x, 0.16, global_position.z + 0.55),
+			"pos": Vector3(global_position.x, Wave.height_at(global_position.x) + 0.07,
+				global_position.z + 0.55),
 			"age": 0.0,
 		})
-		while trail_points.size() > 22:
+		while trail_points.size() > 14:
 			trail_points.pop_front()
 	_decay_trail(delta)
 
@@ -801,7 +811,7 @@ func _decay_trail(delta: float) -> void:
 	var kept: Array[Dictionary] = []
 	for point in trail_points:
 		point["age"] = float(point["age"]) + delta
-		if float(point["age"]) < 0.42:
+		if float(point["age"]) < 0.20:
 			kept.append(point)
 	trail_points = kept
 	_rebuild_trail()
@@ -825,8 +835,8 @@ func _rebuild_trail() -> void:
 		if side.length_squared() < 0.001:
 			side = Vector3.RIGHT
 		var t := float(i) / float(maxi(1, count - 1))
-		var width := (0.28 + 0.36 * (1.0 - t)) * (1.0 - t * 0.3)
-		var alpha := (1.0 - t) * 0.48
+		var width := (0.14 + 0.18 * (1.0 - t)) * (1.0 - t * 0.3)
+		var alpha := (1.0 - t) * 0.34
 		var base := Palette.GOLD if trail_rush else Palette.FOAM
 		var color := base.lerp(accent, t * 0.55)
 		color.a = alpha
@@ -867,7 +877,7 @@ func die(kind: String = "hit") -> void:
 func hitbox() -> Dictionary:
 	return {
 		"x": position.x,
-		"y": position.y,
+		"y": y,
 		"z": position.z,
 		"half_w": HALF_WIDTH,
 		"top": SLIDE_HEIGHT if sliding else HEIGHT,
