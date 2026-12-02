@@ -13,7 +13,7 @@ signal failed(message: String)
 
 enum State { IDLE, CHECKING, DOWNLOADING, AVAILABLE, INSTALLING }
 
-const REPO := "stxtxm/neon-leap"
+const REPO := "stxtxm/shorebreak-surfers"
 const API_LATEST := "https://api.github.com/repos/%s/releases/latest" % REPO
 const RELEASES_URL := "https://github.com/%s/releases/latest" % REPO
 const PLUGIN_NAME := "NeonLeapUpdater"

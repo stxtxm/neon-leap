@@ -80,42 +80,42 @@ func _build_environment() -> void:
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	environment.ambient_light_energy = 0.9
+	environment.ambient_light_energy = 1.0
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	environment.tonemap_exposure = 1.15
+	environment.tonemap_exposure = 1.1
 	environment.fog_enabled = true
-	environment.fog_light_color = Color("#ffa57f")
-	environment.fog_light_energy = 0.55
-	environment.fog_density = 0.0036
-	environment.fog_sky_affect = 0.25
+	environment.fog_light_color = Color("#f6cfae")
+	environment.fog_light_energy = 0.5
+	environment.fog_density = 0.0032
+	environment.fog_sky_affect = 0.35
 	environment.adjustment_enabled = true
-	environment.adjustment_saturation = 1.08
-	environment.adjustment_contrast = 1.03
+	environment.adjustment_saturation = 1.02
+	environment.adjustment_contrast = 1.01
 	env = WorldEnvironment.new()
 	env.environment = environment
 	add_child(env)
 
 
 func _build_lights() -> void:
-	# Soleil bas devant la vague : la face est en contre-jour et la lèvre s'allume.
+	# Soleil bas et doux : la scène reste aérée, façon dessin au crayon.
 	var key := DirectionalLight3D.new()
 	key.name = "SunLight"
-	key.light_color = Color("#ffd0a8")
-	key.light_energy = 1.35
+	key.light_color = Color("#ffedc9")
+	key.light_energy = 1.15
 	key.shadow_enabled = true
-	key.directional_shadow_max_distance = 60.0
-	key.shadow_bias = 0.04
-	key.shadow_normal_bias = 0.8
+	key.directional_shadow_max_distance = 46.0
+	key.shadow_bias = 0.05
+	key.shadow_normal_bias = 1.0
 	add_child(key)
 	key.look_at_from_position(Vector3.ZERO, Vector3(0.14, -0.26, 1.0), Vector3.UP)
 
-	# Remplissage froid côté caméra pour garder le surfeur lisible.
+	# Remplissage menthe côté caméra pour garder le surfeur lisible.
 	var fill := DirectionalLight3D.new()
 	fill.name = "FillLight"
 	fill.rotation_degrees = Vector3(-18, 160, 0)
-	fill.light_color = Color("#5fe6e0")
-	fill.light_energy = 0.9
+	fill.light_color = Color("#bfe8dd")
+	fill.light_energy = 0.7
 	fill.shadow_enabled = false
 	add_child(fill)
 
@@ -123,15 +123,15 @@ func _build_lights() -> void:
 func _build_ocean() -> void:
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(900, 900)
-	plane.subdivide_width = 24
-	plane.subdivide_depth = 24
+	plane.subdivide_width = 14
+	plane.subdivide_depth = 14
 	ocean_material = ShaderMaterial.new()
 	ocean_material.shader = WATER_SHADER
-	ocean_material.set_shader_parameter("deep_color", Color("#031c26"))
-	ocean_material.set_shader_parameter("mid_color", Color("#084e59"))
-	ocean_material.set_shader_parameter("crest_color", Color("#35b8b3"))
+	ocean_material.set_shader_parameter("deep_color", Color("#8fc9c4"))
+	ocean_material.set_shader_parameter("mid_color", Color("#a8ddd2"))
+	ocean_material.set_shader_parameter("crest_color", Color("#7fd0c8"))
 	ocean_material.set_shader_parameter("foam_color", Palette.FOAM)
-	ocean_material.set_shader_parameter("sun_color", Color("#ffd9a0"))
+	ocean_material.set_shader_parameter("sun_color", Color("#ffe9c4"))
 	ocean_material.set_shader_parameter("accent_color", accent)
 	ocean_material.set_shader_parameter("flow_speed", 0.35)
 	ocean_material.set_shader_parameter("foam_amount", 0.06)
@@ -155,11 +155,11 @@ func _build_wave() -> void:
 
 	wall_material = ShaderMaterial.new()
 	wall_material.shader = WATER_SHADER
-	wall_material.set_shader_parameter("deep_color", Color("#02141d"))
-	wall_material.set_shader_parameter("mid_color", Color("#07434e"))
-	wall_material.set_shader_parameter("crest_color", Color("#35b8b3"))
+	wall_material.set_shader_parameter("deep_color", Color("#6fb8b4"))
+	wall_material.set_shader_parameter("mid_color", Color("#9ad6cb"))
+	wall_material.set_shader_parameter("crest_color", Color("#bfe8df"))
 	wall_material.set_shader_parameter("foam_color", Palette.FOAM)
-	wall_material.set_shader_parameter("sun_color", Color("#ffd9a0"))
+	wall_material.set_shader_parameter("sun_color", Color("#ffe9c4"))
 	wall_material.set_shader_parameter("accent_color", accent)
 	wall_material.set_shader_parameter("height_low", 1.1)
 	wall_material.set_shader_parameter("height_high", 3.9)
@@ -240,7 +240,7 @@ func _build_islands() -> void:
 	islands_root.name = "Islands"
 	add_child(islands_root)
 
-	var rock := Palette.standard(Color("#082630"), Color("#0b3a44"), 0.12, 0.0, 0.9)
+	var rock := Palette.standard(Color("#9db8ad"), Color("#b9cfc4"), 0.0, 0.0, 0.95)
 	rock.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	# Les îles peuplent le large, à gauche de la vague (la droite est la lèvre).
 	var configs := [
@@ -266,9 +266,9 @@ func _build_islands() -> void:
 		islands_root.add_child(island)
 
 	# Phare chaud sur l'île de droite.
-	var tower_mat := Palette.standard(Color("#f4e7d2"), Color("#ffb37a"), 0.15, 0.05, 0.6)
-	var band_mat := Palette.standard(Color("#ff6b6b"), Color("#ff6b6b"), 0.4, 0.05, 0.5)
-	var lamp_mat := Palette.neon(Palette.GOLD, 3.0)
+	var tower_mat := Palette.standard(Color("#fdf1dc"), Color("#f2d9b8"), 0.0, 0.0, 0.9)
+	var band_mat := Palette.standard(Palette.MAGENTA, Palette.MAGENTA, 0.35, 0.0, 0.6)
+	var lamp_mat := Palette.neon(Palette.GOLD, 0.9)
 	var base := Vector3(-120, 6.0, -55)
 	for i in 4:
 		var band := MeshInstance3D.new()
@@ -319,7 +319,7 @@ func _build_clouds() -> void:
 		var cloud := MeshInstance3D.new()
 		cloud.mesh = quad
 		cloud.material_override = Palette.glow_material(
-			Color(1.0, 0.56, 0.42, 0.30), 0.32, 2.0)
+			Color(1.0, 0.92, 0.88, 0.4), 0.4, 2.0)
 		cloud.position = Vector3(
 			rng.randf_range(-150.0, 90.0),
 			rng.randf_range(16.0, 32.0),
@@ -338,8 +338,8 @@ func _build_gulls() -> void:
 	gulls_root = Node3D.new()
 	gulls_root.name = "Gulls"
 	add_child(gulls_root)
-	var bird_mat := Palette.standard(Color("#f8f4ea"), Color("#ffd0a8"), 0.25, 0.0, 0.8)
-	var beak_mat := Palette.standard(Color("#ffb15c"), Color("#ffb15c"), 0.2, 0.0, 0.5)
+	var bird_mat := Palette.standard(Color("#fffaf0"), Color("#f2d9b8"), 0.0, 0.0, 0.9)
+	var beak_mat := Palette.standard(Palette.ORANGE, Palette.ORANGE, 0.25, 0.0, 0.6)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4211
 	for i in 4:
@@ -405,7 +405,7 @@ func _build_particles() -> void:
 	mist_material.set_shader_parameter("strength", 0.32)
 	mist_material.set_shader_parameter("power", 2.1)
 	mist = CPUParticles3D.new()
-	mist.amount = 52
+	mist.amount = 40
 	mist.lifetime = 6.0
 	mist.preprocess = 6.0
 	mist.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
@@ -432,7 +432,7 @@ func _build_particles() -> void:
 	crest_material_particles.set_shader_parameter("strength", 0.4)
 	crest_material_particles.set_shader_parameter("power", 2.2)
 	crest_spray = CPUParticles3D.new()
-	crest_spray.amount = 36
+	crest_spray.amount = 28
 	crest_spray.lifetime = 3.2
 	crest_spray.preprocess = 3.2
 	crest_spray.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX

@@ -49,6 +49,8 @@ var coyote := COYOTE_TIME
 var jump_buffer := 0.0
 var rush := false
 var speed_ref := 0.0
+var invincible := 0.0
+var air_time := 0.0
 
 var visual: Node3D
 var pivot: Node3D
@@ -105,19 +107,19 @@ func _build_body() -> void:
 
 	# ------------------------------------------------------------ la planche
 
-	suit_mat = Palette.standard(Color("#ff6a4d"), Color("#ff9a5c"), 0.10, 0.05, 0.55)
-	skin_mat = Palette.standard(Color("#d68f5e"), Color("#ffb37a"), 0.03, 0.0, 0.65)
-	hair_mat = Palette.standard(Color("#2b1a17"), Color("#4a2a1e"), 0.02, 0.0, 0.8)
-	dark_mat = Palette.standard(Color("#13232b"), Color("#1c3a44"), 0.04, 0.35, 0.4)
-	board_mat = Palette.standard(Color("#ff7a59"), Color("#ff5a4a"), 0.30, 0.10, 0.4)
-	deck_mat = Palette.standard(Color("#ffe8c8"), Color("#ffd9a0"), 0.20, 0.0, 0.6)
-	shorts_mat = Palette.standard(Color("#0e6b7a"), Color("#128a94"), 0.08, 0.05, 0.5)
-	shoe_mat = Palette.standard(Color("#fdf6e8"), Color("#ffb37a"), 0.12, 0.0, 0.5)
-	sole_mat = Palette.standard(Color("#fffaf0"), Color("#ffe0b8"), 0.05, 0.0, 0.7)
-	eye_mat = Palette.standard(Color("#fbf7ee"), Color("#ffffff"), 0.15, 0.0, 0.4)
-	accent_mat = Palette.neon(accent, 2.6)
-	glow_mat = Palette.standard(accent, accent, 4.2, 0.1, 0.2)
-	visor_mat = Palette.standard(Color("#061018"), Color("#5ffbf1"), 0.6, 0.85, 0.08)
+	suit_mat = Palette.standard(Color("#f2a58c"), Color("#f7c4ae"), 0.08, 0.0, 0.7)
+	skin_mat = Palette.standard(Color("#f0c8a0"), Color("#f7ddb8"), 0.02, 0.0, 0.75)
+	hair_mat = Palette.standard(Color("#6b4a3a"), Color("#8a6350"), 0.02, 0.0, 0.85)
+	dark_mat = Palette.standard(Color("#5a6b70"), Color("#7d9296"), 0.04, 0.0, 0.6)
+	board_mat = Palette.standard(Color("#f0a37e"), Color("#f7c4a4"), 0.18, 0.0, 0.5)
+	deck_mat = Palette.standard(Color("#fff3dd"), Color("#ffedd0"), 0.12, 0.0, 0.7)
+	shorts_mat = Palette.standard(Color("#7fc4bb"), Color("#a5ddd4"), 0.06, 0.0, 0.65)
+	shoe_mat = Palette.standard(Color("#fffaf0"), Color("#ffe9c8"), 0.08, 0.0, 0.6)
+	sole_mat = Palette.standard(Color("#fff6e6"), Color("#f2ddb8"), 0.04, 0.0, 0.75)
+	eye_mat = Palette.standard(Color("#fffaf0"), Color("#ffffff"), 0.1, 0.0, 0.5)
+	accent_mat = Palette.neon(accent, 0.9)
+	glow_mat = Palette.standard(accent, accent, 1.6, 0.0, 0.4)
+	visor_mat = Palette.standard(Color("#4a5a60"), Color("#8fd8cf"), 0.4, 0.0, 0.3)
 
 	var board := Node3D.new()
 	board.name = "Board"
@@ -391,7 +393,9 @@ func _mesh(mesh: Mesh, material: Material, parent: Node3D) -> MeshInstance3D:
 	var instance := MeshInstance3D.new()
 	instance.mesh = mesh
 	instance.material_override = material
-	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	# Le corps du surfeur est petit : les ombres portées par le soleil ne
+	# changent rien de lisible, on garde juste le blob au sol.
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(instance)
 	return instance
 
@@ -461,7 +465,7 @@ func _build_spray() -> void:
 	spray_material.set_shader_parameter("strength", 0.45)
 	spray_material.set_shader_parameter("power", 2.4)
 	spray = CPUParticles3D.new()
-	spray.amount = 28
+	spray.amount = 22
 	spray.lifetime = 0.55
 	spray.preprocess = 0.3
 	spray.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
@@ -550,6 +554,8 @@ func reset() -> void:
 	coyote = COYOTE_TIME
 	jump_buffer = 0.0
 	rush = false
+	invincible = 0.0
+	air_time = 0.0
 	run_phase = 0.0
 	idle_phase = 0.0
 	stretch = 0.0
@@ -622,6 +628,7 @@ func request_slide() -> bool:
 func _do_jump(velocity: float) -> void:
 	vy = velocity
 	grounded = false
+	air_time = 0.0
 	stretch = 0.16
 	jumped.emit(1 if jumps_used == 0 else 2)
 
@@ -640,11 +647,14 @@ func tick(delta: float, has_ground: bool, speed: float) -> void:
 
 	if jump_buffer > 0.0:
 		jump_buffer = maxf(0.0, jump_buffer - delta)
+	if invincible > 0.0:
+		invincible = maxf(0.0, invincible - delta)
 	if slide_time > 0.0:
 		slide_time -= delta
 		if slide_time <= 0.0:
 			sliding = false
 	if not grounded:
+		air_time += delta
 		air_spin += steer_input * SPIN_RATE * delta
 
 	if grounded:
@@ -664,6 +674,8 @@ func tick(delta: float, has_ground: bool, speed: float) -> void:
 		if y <= 0.0 and has_ground:
 			var impact := clampf(-vy / 22.0, 0.2, 1.2)
 			var was_dive := dive
+			var air := air_time
+			air_time = 0.0
 			var spin_mag := absf(air_spin)
 			var turns := int(round(spin_mag / PI))
 			var residual := absf(air_spin - roundf(air_spin / PI) * PI)
@@ -686,6 +698,9 @@ func tick(delta: float, has_ground: bool, speed: float) -> void:
 			visual.rotation.y = 0.0
 			if spin_mag >= SPIN_BAIL and turns > 0:
 				trick_scored.emit(str(turns * 180), turns * 150)
+			if air > 0.55:
+				var air_points := clampi(int((air - 0.45) * 90.0), 60, 450)
+				trick_scored.emit("AIR TIME", air_points)
 			landed.emit(impact, was_dive)
 			if jump_buffer > 0.0:
 				jump_buffer = 0.0
@@ -723,6 +738,10 @@ func tick(delta: float, has_ground: bool, speed: float) -> void:
 
 	_animate(delta, speed)
 	_update_trail(delta)
+	if invincible > 0.0:
+		visual.visible = int(invincible * 14.0) % 2 == 0
+	else:
+		visual.visible = true
 	shadow.scale = Vector3.ONE * clampf(1.0 - y * 0.16, 0.4, 1.0)
 	shadow.position = Vector3(0, 0.02 - y, 0)
 	shadow.rotation = Vector3(-PI * 0.5, 0.0, Wave.tilt_at(x))
@@ -861,6 +880,8 @@ func die(kind: String = "hit") -> void:
 	alive = false
 	grounded = false
 	steer_input = 0.0
+	invincible = 0.0
+	visual.visible = true
 	steer_velocity = 0.0
 	carve = 0.0
 	dive = false

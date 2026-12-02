@@ -13,7 +13,7 @@ const L := 5.0
 const W := 13.0
 const HALF_W := 6.5
 const LANES := [-2.35, 0.0, 2.35]
-const HORIZON := 190.0
+const HORIZON := 140.0
 const PRUNE_BEHIND := 40.0
 
 var rng := RandomNumberGenerator.new()
@@ -27,12 +27,14 @@ var gap_remaining := 0
 var last_gap_end := -100.0
 var last_obstacle_d := -100.0
 var next_obstacle_d := 42.0
+var last_pickup_d := -100.0
 
 var module_roots: Array[Dictionary] = []
 var floor_ranges: Array[Vector2] = []
 var debug_gaps: Array[Vector2] = []
 var obstacles: Array[Dictionary] = []
 var coins: Array[Dictionary] = []
+var pickups: Array[Dictionary] = []
 var decor_anim: Array[Dictionary] = []
 
 var materials: Dictionary = {}
@@ -59,11 +61,13 @@ func reset(value: int = -1) -> void:
 	last_gap_end = -100.0
 	last_obstacle_d = -100.0
 	next_obstacle_d = 42.0
+	last_pickup_d = -100.0
 	module_roots.clear()
 	floor_ranges.clear()
 	debug_gaps.clear()
 	obstacles.clear()
 	coins.clear()
+	pickups.clear()
 	decor_anim.clear()
 	sector = 0
 	accent = Palette.accent_for(0)
@@ -90,6 +94,15 @@ func _process(delta: float) -> void:
 		if str(obstacle["type"]) == "drone":
 			var base_y := float(obstacle["base_y"])
 			obstacle["node"].position.y = base_y + sin(time * 2.2 + float(obstacle["phase"])) * 0.14
+	for pickup in pickups:
+		if bool(pickup["taken"]):
+			continue
+		var pnode: Node3D = pickup["node"]
+		if not is_instance_valid(pnode):
+			continue
+		var pphase := float(pickup["phase"])
+		pnode.rotation.y = time * 1.8 + pphase
+		pnode.position.y = float(pickup["base_y"]) + sin(time * 2.6 + pphase) * 0.12
 	for item in decor_anim:
 		var node: Node3D = item["node"]
 		if not is_instance_valid(node):
@@ -101,11 +114,11 @@ func _process(delta: float) -> void:
 func _build_materials() -> void:
 	var water := ShaderMaterial.new()
 	water.shader = WATER_SHADER
-	water.set_shader_parameter("deep_color", Color("#02141d"))
-	water.set_shader_parameter("mid_color", Color("#064a55"))
-	water.set_shader_parameter("crest_color", Color("#2fb0ac"))
+	water.set_shader_parameter("deep_color", Color("#5aa8a4"))
+	water.set_shader_parameter("mid_color", Color("#93d2c7"))
+	water.set_shader_parameter("crest_color", Color("#c8ebe2"))
 	water.set_shader_parameter("foam_color", Palette.FOAM)
-	water.set_shader_parameter("sun_color", Color("#ffd9a0"))
+	water.set_shader_parameter("sun_color", Color("#ffe9c4"))
 	water.set_shader_parameter("accent_color", accent)
 	water.set_shader_parameter("height_low", -2.4)
 	water.set_shader_parameter("height_high", 1.4)
@@ -117,24 +130,24 @@ func _build_materials() -> void:
 	water.set_shader_parameter("flat_mode", false)
 	materials["water"] = water
 
-	materials["water_deep"] = Palette.standard(Color("#031a24"), Color("#06323c"), 0.06, 0.1, 0.75)
-	materials["reef"] = Palette.standard(Color("#06151c"), Color("#0a2a33"), 0.04, 0.0, 0.9)
-	materials["rock"] = Palette.standard(Color("#102830"), Color("#0b3a44"), 0.16, 0.15, 0.7)
-	materials["rock_wet"] = Palette.standard(Color("#0a1c24"), Color("#0f4650"), 0.24, 0.1, 0.5)
-	materials["foam_static"] = Palette.neon(Palette.FOAM, 1.8)
-	materials["wood"] = Palette.standard(Color("#3b2a24"), Color("#5a3a2c"), 0.08, 0.0, 0.8)
-	materials["rope"] = Palette.standard(Color("#c8a97a"), Color("#c8a97a"), 0.08, 0.0, 0.9)
-	materials["buoy"] = Palette.standard(Palette.MAGENTA, Palette.MAGENTA, 0.7, 0.05, 0.4)
-	materials["buoy_band"] = Palette.standard(Palette.INK, Palette.INK, 0.15, 0.0, 0.5)
-	materials["curtain"] = Palette.glass(Palette.CYAN.lerp(Palette.FOAM, 0.45), 0.24)
-	materials["curtain_foam"] = Palette.neon(Palette.FOAM, 3.0)
-	materials["jelly"] = Palette.glass(Palette.MINT.lerp(Palette.CYAN, 0.5), 0.32)
-	materials["jelly_glow"] = Palette.neon(Palette.CYAN, 2.4)
-	materials["shell"] = Palette.standard(Color("#ffe9c4"), Palette.GOLD, 1.2, 0.15, 0.25)
-	materials["shell_core"] = Palette.neon(Color("#ffe2a0"), 1.6)
-	materials["palm"] = Palette.standard(Color("#134a43"), Color("#0c3b36"), 0.08, 0.0, 0.8)
-	materials["palm_trunk"] = Palette.standard(Color("#4a3428"), Color("#3a2a20"), 0.0, 0.0, 0.9)
-	materials["island"] = Palette.standard(Color("#0a232b"), Color("#0b3a44"), 0.14, 0.0, 0.9)
+	materials["water_deep"] = Palette.standard(Color("#cfe9e2"), Color("#dff2ec"), 0.05, 0.0, 0.85)
+	materials["reef"] = Palette.standard(Color("#e4efe8"), Color("#eef6f0"), 0.04, 0.0, 0.9)
+	materials["rock"] = Palette.standard(Color("#dccdb6"), Color("#e8dcc8"), 0.12, 0.0, 0.8)
+	materials["rock_wet"] = Palette.standard(Color("#bcd8cf"), Color("#cfe6dd"), 0.15, 0.0, 0.6)
+	materials["foam_static"] = Palette.neon(Palette.FOAM, 0.9)
+	materials["wood"] = Palette.standard(Color("#d9b48f"), Color("#e6c8a4"), 0.06, 0.0, 0.85)
+	materials["rope"] = Palette.standard(Color("#efe0c8"), Color("#f4e8d2"), 0.05, 0.0, 0.9)
+	materials["buoy"] = Palette.standard(Palette.MAGENTA, Palette.MAGENTA, 0.4, 0.0, 0.55)
+	materials["buoy_band"] = Palette.standard(Color("#7a6a58"), Color("#7a6a58"), 0.1, 0.0, 0.6)
+	materials["curtain"] = Palette.glass(Palette.CYAN.lerp(Palette.FOAM, 0.5), 0.28)
+	materials["curtain_foam"] = Palette.neon(Palette.FOAM, 1.4)
+	materials["jelly"] = Palette.glass(Palette.MINT.lerp(Palette.CYAN, 0.5), 0.35)
+	materials["jelly_glow"] = Palette.neon(Palette.CYAN, 1.0)
+	materials["shell"] = Palette.standard(Color("#ffe2b0"), Palette.GOLD, 0.7, 0.0, 0.55)
+	materials["shell_core"] = Palette.neon(Color("#ffd98f"), 0.9)
+	materials["palm"] = Palette.standard(Color("#8fb99b"), Color("#a9cdb4"), 0.05, 0.0, 0.85)
+	materials["palm_trunk"] = Palette.standard(Color("#c8a181"), Color("#d6b494"), 0.0, 0.0, 0.9)
+	materials["island"] = Palette.standard(Color("#cfe4da"), Color("#dff0e6"), 0.1, 0.0, 0.9)
 
 	var foam := ShaderMaterial.new()
 	foam.shader = FOAM_SHADER
@@ -151,6 +164,14 @@ func _build_materials() -> void:
 	foam_cross.set_shader_parameter("flow", 1.4)
 	foam_cross.set_shader_parameter("dashes", 0.0)
 	materials["foam_cross"] = foam_cross
+
+	# Matériaux des bonus : pastels lumineux, toujours lisibles sur l'eau.
+	materials["pickup_boost"] = Palette.neon(Palette.GOLD, 1.1)
+	materials["pickup_magnet"] = Palette.neon(Palette.MAGENTA, 1.1)
+	materials["pickup_shield"] = Palette.neon(Palette.LILAC, 1.1)
+	materials["pickup_revive"] = Palette.neon(Palette.ORANGE, 1.2)
+	materials["pickup_star"] = Palette.neon(Color("#ffd98f"), 1.0)
+	materials["pickup_ring"] = Palette.glass(Palette.FOAM, 0.22)
 
 
 func _build_assets() -> void:
@@ -276,6 +297,20 @@ func _build_assets() -> void:
 	islet.rings = 1
 	assets["islet"] = islet
 
+	var pickup_ring := TorusMesh.new()
+	pickup_ring.inner_radius = 0.52
+	pickup_ring.outer_radius = 0.72
+	pickup_ring.rings = 16
+	pickup_ring.ring_segments = 8
+	assets["pickup_ring"] = pickup_ring
+
+	var pickup_star := SphereMesh.new()
+	pickup_star.radius = 0.3
+	pickup_star.height = 0.6
+	pickup_star.radial_segments = 8
+	pickup_star.rings = 4
+	assets["pickup_star"] = pickup_star
+
 
 func _apply_accent() -> void:
 	if materials.is_empty():
@@ -317,6 +352,23 @@ func check_hit(hitbox: Dictionary, distance: float) -> Dictionary:
 		if top <= float(obstacle["y_min"]) or float(hitbox["y"]) >= float(obstacle["y_max"]):
 			continue
 		return obstacle
+	return {}
+
+
+func check_pickup(hitbox: Dictionary, distance: float, reach: float = 1.0) -> Dictionary:
+	var top: float = float(hitbox["y"]) + float(hitbox["top"])
+	for pickup in pickups:
+		if bool(pickup["taken"]):
+			continue
+		var d := float(pickup["d"])
+		if absf(d - float(distance)) > reach:
+			continue
+		if absf(float(hitbox["x"]) - float(pickup["x"])) > 1.05:
+			continue
+		var py := float(pickup["rel_y"])
+		if py < float(hitbox["y"]) - 0.55 or py > top + 0.6:
+			continue
+		return pickup
 	return {}
 
 
@@ -366,6 +418,7 @@ func _spawn_module(index: int) -> void:
 	_maybe_decor(root, index, d0)
 	_maybe_obstacle(root, d0)
 	_maybe_coin_row(d0)
+	_maybe_pickup(d0)
 
 
 func _can_open_gap(d0: float) -> bool:
@@ -533,6 +586,79 @@ func _maybe_coin_row(d0: float) -> void:
 	_spawn_coin_row_in_lane(lane, d0)
 
 
+# ---------------------------------------------------------------- bonus
+
+
+func _maybe_pickup(d0: float) -> void:
+	if d0 < 65.0:
+		return
+	if d0 - last_pickup_d < 30.0:
+		return
+	if d0 - last_obstacle_d < 9.0 or d0 < last_gap_end + 10.0:
+		return
+	var chance := clampf(0.09 + d0 / 5000.0, 0.09, 0.17)
+	if rng.randf() > chance:
+		return
+	var roll := rng.randf()
+	var type := "star"
+	if roll > 0.90:
+		type = "revive"
+	elif roll > 0.74:
+		type = "boost"
+	elif roll > 0.52:
+		type = "magnet"
+	elif roll > 0.30:
+		type = "shield"
+	var lane := rng.randi_range(0, 2)
+	var d := d0 + L * 0.5 + rng.randf_range(-1.2, 1.2)
+	_spawn_pickup(type, LANES[lane], d)
+	last_pickup_d = d
+
+
+func _spawn_pickup(type: String, x: float, d: float) -> void:
+	var node := Node3D.new()
+	var base := Wave.height_at(x)
+	var rel_y := rng.randf_range(0.95, 1.65)
+	node.position = Vector3(x, base + rel_y, -d)
+	add_child(node)
+	var material_key := "pickup_" + type
+	var halo_color := Palette.GOLD
+	match type:
+		"boost":
+			_mesh(assets["pickup_ring"], materials["pickup_ring"], node, Vector3.ZERO,
+				Vector3(PI * 0.5, 0, 0), false, Vector3(1.15, 1.15, 1.0))
+			_mesh(assets["pickup_star"], materials[material_key], node, Vector3.ZERO,
+				Vector3.ZERO, false, Vector3(0.9, 0.9, 0.9))
+			halo_color = Palette.GOLD
+		"magnet":
+			_mesh(assets["pickup_star"], materials[material_key], node, Vector3.ZERO,
+				Vector3(0, 0, PI * 0.5), false, Vector3(1.0, 0.8, 1.0))
+			halo_color = Palette.MAGENTA
+		"shield":
+			_mesh(assets["pickup_star"], materials[material_key], node, Vector3.ZERO,
+				Vector3.ZERO, false, Vector3(1.15, 1.15, 1.15))
+			halo_color = Palette.LILAC
+		"revive":
+			_mesh(assets["pickup_star"], materials[material_key], node, Vector3.ZERO,
+				Vector3.ZERO, false, Vector3(1.45, 1.45, 1.45))
+			halo_color = Palette.ORANGE
+		_:
+			_mesh(assets["shell"], materials["shell"], node, Vector3.ZERO,
+				Vector3(0.2, 0, 0.15), false, Vector3(1.3, 0.8, 1.1))
+			halo_color = Palette.GOLD
+	_halo(node, Vector3.ZERO, 1.5, halo_color, 0.4, 2.0)
+	pickups.append({
+		"node": node,
+		"d": d,
+		"x": x,
+		"base_y": base + rel_y,
+		"rel_y": rel_y,
+		"type": type,
+		"phase": rng.randf() * TAU,
+		"taken": false,
+	})
+
+
 func _spawn_coin_row_in_lane(lane: int, d0: float) -> void:
 	for i in 2:
 		_spawn_coin(LANES[lane], 1.02, d0 + 0.9 + i * 2.0)
@@ -557,7 +683,6 @@ func _spawn_coin(x: float, y: float, d: float) -> void:
 	var rim := _mesh(assets["shell_rim"], materials["shell_core"], node, Vector3.ZERO,
 		Vector3(PI * 0.5, 0, 0), false, Vector3(1.05, 1.0, 1.05))
 	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_halo(node, Vector3.ZERO, 0.8, Palette.GOLD, 0.28, 2.0)
 	coins.append({
 		"node": node,
 		"d": d,
@@ -800,6 +925,13 @@ func _prune(distance: float) -> void:
 			if is_instance_valid(node):
 				node.queue_free()
 			coins.remove_at(i)
+	for i in range(pickups.size() - 1, -1, -1):
+		var pickup: Dictionary = pickups[i]
+		if bool(pickup["taken"]) or float(pickup["d"]) < distance - 12.0:
+			var node: Node3D = pickup["node"]
+			if is_instance_valid(node):
+				node.queue_free()
+			pickups.remove_at(i)
 	for i in range(floor_ranges.size() - 1, -1, -1):
 		if floor_ranges[i].y < distance - 60.0:
 			floor_ranges.remove_at(i)

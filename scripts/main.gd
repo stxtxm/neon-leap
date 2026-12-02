@@ -26,15 +26,19 @@ const LOOK_HEIGHT := -0.7
 const LOOK_AHEAD := 8.0
 const BASE_FOV := 60.0
 
-const BASE_SPEED := 13.0
-const MAX_SPEED := 32.0
-const SPEED_PER_METER := 0.018
+const BASE_SPEED := 14.0
+const MAX_SPEED := 34.0
+const SPEED_PER_METER := 0.02
 ## Rendement de la descente sur la face : pomper vers le creux relance le run.
 const TRIM_GAIN := 0.08
 const RUSH_SPEED := 1.36
 const RUSH_DURATION := 6.0
+const BOOST_SPEED := 1.22
+const BOOST_DURATION := 5.0
+const MAGNET_DURATION := 8.0
 const SECTOR_LENGTH := 420.0
-const START_HINT := "GLISSE = RIDE · TAP = SAUT · BAS = BARREL"
+const MILESTONE_EVERY := 250.0
+const START_HINT := "TAP = SAUT · GLISSE = DODGE"
 const FLOW_DECAY := 5.0
 const FLOW_PUMP := 4.0
 const TAP_MAX := 36.0
@@ -42,6 +46,8 @@ const COIN_BASE := 25
 const NEAR_MISS_SCORE := 20
 const SLIDE_RIDE_POINTS := 25
 const RIDE_FLOW_BOOST := 8.0
+const STAR_POINTS := 300
+const STEER_IMPULSE_TIME := 0.55
 
 var state := State.TITLE
 var distance := 0.0
@@ -84,6 +90,13 @@ var _slide_start_distance := 0.0
 
 var _rush_shown := -1.0
 var _rush_active_shown := false
+var boost_time := 0.0
+var magnet_time := 0.0
+var shield_charges := 0
+var revive_available := false
+var impulse_dir := 0.0
+var impulse_time := 0.0
+var _next_milestone := MILESTONE_EVERY
 
 
 func _ready() -> void:
@@ -211,19 +224,29 @@ func _process_playing(delta: float) -> void:
 	trim = lerpf(trim, descent, minf(1.0, delta * 3.5))
 	var trim_boost := 1.0 + trim * TRIM_GAIN
 
+	var speed_mult := 1.0
 	if rush_time > 0.0:
 		rush_time = maxf(0.0, rush_time - delta)
 		rush_charge = 100.0 * rush_time / RUSH_DURATION
-		speed = target_speed * trim_boost * RUSH_SPEED
+		speed_mult = RUSH_SPEED
 		if rush_time <= 0.0:
 			_end_rush()
 	else:
-		speed = target_speed * trim_boost
 		if rush_charge >= 100.0:
 			_start_rush()
-			speed = target_speed * trim_boost * RUSH_SPEED
+			speed_mult = RUSH_SPEED
+	if boost_time > 0.0:
+		boost_time = maxf(0.0, boost_time - delta)
+		speed_mult *= BOOST_SPEED
+	if magnet_time > 0.0:
+		magnet_time = maxf(0.0, magnet_time - delta)
+	speed = target_speed * trim_boost * speed_mult
 
+	if impulse_time > 0.0:
+		impulse_time = maxf(0.0, impulse_time - delta)
 	var steer := touch_steer if touch_active else Input.get_axis("ui_left", "ui_right")
+	if absf(steer) < 0.01 and impulse_time > 0.0:
+		steer = impulse_dir
 	runner.set_steer(steer)
 
 	var step := speed * delta
@@ -263,9 +286,11 @@ func _process_playing(delta: float) -> void:
 			hud.set_combo(0)
 
 	_check_coins(step)
+	_check_pickups()
 	if _check_collision():
 		return
 	_check_near_miss()
+	_check_milestone()
 
 	if runner.y < -6.0:
 		_die("fall")
@@ -344,7 +369,7 @@ func start_game() -> void:
 	hud.show_hud()
 	hud.set_hint(START_HINT, 4.5)
 	hud.set_best(best_score)
-	hud.announce("EN MER", Palette.FOAM)
+	hud.announce("EN MER", Palette.CYAN)
 	hud.flash(Palette.ORANGE, 0.14, 0.4)
 	audio.duck_music(false)
 
@@ -362,6 +387,13 @@ func _reset_run() -> void:
 	rush_time = 0.0
 	trim = 0.0
 	sector = 0
+	boost_time = 0.0
+	magnet_time = 0.0
+	shield_charges = 0
+	revive_available = false
+	impulse_dir = 0.0
+	impulse_time = 0.0
+	_next_milestone = MILESTONE_EVERY
 	over_shown = false
 	over_delay = 0.0
 	shake = 0.0
@@ -504,7 +536,8 @@ func _on_update_failed(message: String) -> void:
 
 func _check_coins(step: float) -> void:
 	var top: float = runner.y + (0.6 if runner.sliding else 1.28)
-	var reach := maxf(0.9, step + 0.4)
+	var magnet := magnet_time > 0.0
+	var reach := maxf(0.9, step + 0.4) * (1.7 if magnet else 1.0)
 
 	for coin in track.coins:
 		if bool(coin["taken"]):
@@ -512,7 +545,7 @@ func _check_coins(step: float) -> void:
 		var d := float(coin["d"])
 		if absf(d - distance) > reach:
 			continue
-		if absf(float(coin["x"]) - runner.x) > 0.82:
+		if absf(float(coin["x"]) - runner.x) > (1.35 if magnet else 0.82):
 			continue
 		var coin_y := float(coin["rel_y"])
 		if coin_y < runner.y - 0.25 or coin_y > top + 0.35:
@@ -541,12 +574,78 @@ func _check_coins(step: float) -> void:
 			hud.announce("COMBO ×%d" % combo, Palette.GOLD)
 
 
+func _check_pickups() -> void:
+	var hit: Dictionary = track.check_pickup(runner.hitbox(), distance)
+	if hit.is_empty():
+		return
+	hit["taken"] = true
+	var node: Node3D = hit["node"]
+	if is_instance_valid(node):
+		node.visible = false
+	match str(hit["type"]):
+		"boost":
+			boost_time = BOOST_DURATION
+			rush_charge = minf(100.0, rush_charge + 15.0)
+			hud.announce("BOOST !", Palette.GOLD)
+			hud.flash(Palette.GOLD, 0.2, 0.5)
+			audio.play_sfx("rush", 1.1, -4.0)
+			shake = maxf(shake, 0.3)
+		"magnet":
+			magnet_time = MAGNET_DURATION
+			hud.announce("AIMANT !", Palette.MAGENTA)
+			audio.play_sfx("coin", 0.9, -6.0)
+		"shield":
+			shield_charges = 1
+			hud.announce("BOUCLIER !", Palette.LILAC)
+			audio.play_sfx("ui", 1.1, -6.0)
+		"revive":
+			revive_available = true
+			hud.announce("SECONDE CHANCE !", Palette.ORANGE)
+			hud.flash(Palette.ORANGE, 0.2, 0.6)
+			audio.play_sfx("record", 1.1, -5.0)
+		_:
+			bonus_score += STAR_POINTS
+			rush_charge = minf(100.0, rush_charge + 8.0)
+			hud.announce("ÉTOILE +%d" % STAR_POINTS, Palette.GOLD)
+			audio.play_sfx("coin", 1.2, -5.0)
+			hud.flash(Palette.GOLD, 0.1, 0.35)
+
+
 func _check_collision() -> bool:
+	if runner.invincible > 0.0:
+		return false
 	var hit: Dictionary = track.check_hit(runner.hitbox(), distance)
 	if hit.is_empty():
 		return false
+	if shield_charges > 0:
+		shield_charges -= 1
+		runner.invincible = 1.5
+		hud.announce("BOUCLIER !", Palette.LILAC)
+		hud.flash(Palette.LILAC, 0.22, 0.45)
+		audio.play_sfx("hit", 1.25, -7.0)
+		shake = maxf(shake, 0.4)
+		return false
+	if revive_available:
+		revive_available = false
+		runner.invincible = 2.6
+		rush_charge = minf(100.0, rush_charge + 30.0)
+		hud.announce("REPARTI !", Palette.MINT)
+		hud.flash(Palette.MINT, 0.28, 0.7)
+		audio.play_sfx("record", 1.0, -4.0)
+		shake = maxf(shake, 0.55)
+		return false
 	_die("hit")
 	return true
+
+
+func _check_milestone() -> void:
+	if distance < _next_milestone:
+		return
+	_next_milestone += MILESTONE_EVERY
+	var meters := int(_next_milestone)
+	hud.announce("%d m !" % meters, Palette.CYAN)
+	hud.flash(Palette.CYAN, 0.08, 0.4)
+	audio.play_sfx("ui", 1.15, -8.0)
 
 
 func _check_near_miss() -> void:
@@ -727,6 +826,11 @@ func _end_pointer(index: int, at: Vector2) -> void:
 			audio.play_sfx("slide", 0.95, -7.0)
 	elif absf(drag.y) > absf(drag.x) and drag.y < 0.0:
 		runner.request_jump()
+	elif absf(drag.x) > 56.0:
+		# Carve impulsé : le doigt repart, la planche continue un court instant —
+		# on peut enchainer tap = saut sans lâcher le cap.
+		impulse_dir = signf(drag.x)
+		impulse_time = STEER_IMPULSE_TIME
 
 
 func _handle_key(event: InputEventKey) -> void:

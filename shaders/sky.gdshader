@@ -1,12 +1,12 @@
 shader_type sky;
 
-uniform vec3 zenith_color : source_color = vec3(0.012, 0.055, 0.135);
-uniform vec3 horizon_color : source_color = vec3(1.0, 0.43, 0.30);
-uniform vec3 haze_color : source_color = vec3(0.16, 0.38, 0.42);
-uniform vec3 sun_color : source_color = vec3(1.0, 0.78, 0.48);
-uniform vec3 accent_color : source_color = vec3(0.39, 0.96, 0.90);
-uniform float cloud_amount = 0.55;
-uniform float star_amount = 0.2;
+uniform vec3 zenith_color : source_color = vec3(0.62, 0.68, 0.90);
+uniform vec3 horizon_color : source_color = vec3(1.0, 0.78, 0.66);
+uniform vec3 haze_color : source_color = vec3(0.72, 0.88, 0.86);
+uniform vec3 sun_color : source_color = vec3(1.0, 0.90, 0.72);
+uniform vec3 accent_color : source_color = vec3(0.45, 0.80, 0.76);
+uniform float cloud_amount = 0.6;
+uniform float star_amount = 0.05;
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 345.45));
@@ -63,7 +63,7 @@ void sky() {
 	cloud = smoothstep(0.55, 0.8, cloud)
 		* smoothstep(0.02, 0.12, h)
 		* (1.0 - smoothstep(0.22, 0.42, h));
-	vec3 cloud_col = mix(vec3(0.55, 0.22, 0.30), vec3(1.0, 0.62, 0.45),
+	vec3 cloud_col = mix(vec3(0.95, 0.78, 0.82), vec3(1.0, 0.93, 0.88),
 		smoothstep(0.02, 0.2, h));
 	col = mix(col, cloud_col, cloud * cloud_amount * 0.55);
 
