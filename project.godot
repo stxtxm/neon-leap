@@ -7,7 +7,7 @@ config_version=5
 
 config/name="Shorebreak Surfers"
 config/description="Shorebreak Surfers : runner de surf cartoon au couchant, taillé pour le mobile."
-config/version="0.10.0"
+config/version="0.11.0"
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 boot_splash/bg_color=Color(0.965, 0.9, 0.78, 1)
