@@ -1,13 +1,13 @@
 extends RefCounted
-## Profil de la vague, partagé par le décor (world.gd) et le sol jouable.
+## Profil de la vague et sol de jeu.
 ##
-## Deux usages distincts :
-## - PROFILE / height_at / slope_at / tilt_at : la face de la vague et sa
-##   lèvre, utilisées par le mur décoratif en arrière-plan.
-## - ground_at / ground_slope_at : le sol roulable sur lequel le surfeur
-##   avance, une houle qui voyage le long de la course. C'est LA fonction de
-##   gameplay, partagée par le CPU (runner, obstacles, pièces) et le shader
-##   de l'eau (déplacement des vertices) — les deux doivent rester identiques.
+## - PROFILE / height_at / slope_at / tilt_at : la face et la lèvre de la
+##   vague, utilisées par le mur décoratif en arrière-plan.
+## - ground_at(d, t) : la houle qui roule sous le surfeur. Elle VOYAGE vers
+##   lui à WAVE_SPEED m/s — le même décalage temporel est appliqué par le
+##   shader eau (TIME) pour que CPU et GPU restent synchronisés.
+## - dir : sens de défilement du run (+1 = vers -z, -1 = vers +z), choisi
+##   aléatoirement par secteur dans main.gd.
 
 const PROFILE := [
 	Vector2(-15.0, -2.75),
@@ -28,28 +28,31 @@ const PROFILE := [
 	Vector2(2.0, 6.25),
 ]
 
-## Bords de la face construite par les modules de piste.
 const TRACK_X_MIN := -15.0
 const TRACK_X_MAX := 3.0
-
-## Largeur du ruban de jeu : le surfeur y carve en profondeur (axe x).
 const PLAY_X_MIN := -7.0
 const PLAY_X_MAX := 7.0
 
+## Vitesse de propagation de la houle vers le surfeur (m/s).
+const WAVE_SPEED := 2.6
 
-## Hauteur du sol à la distance `d` (mètres parcourus). Roulis de houle :
-## une longue houle porteuse + deux oscillations plus courtes pour le relief.
-static func ground_at(d: float) -> float:
+
+static func _raw(d: float) -> float:
 	return 1.15 * sin(d * 0.045) \
 		+ 0.60 * sin(d * 0.11 + 1.3) \
 		+ 0.35 * sin(d * 0.21 + 4.0)
 
 
-## Pente du sol (d(ground)/dd) à la distance `d` — aligne la planche.
-static func ground_slope_at(d: float) -> float:
-	return 1.15 * 0.045 * cos(d * 0.045) \
-		+ 0.60 * 0.11 * cos(d * 0.11 + 1.3) \
-		+ 0.35 * 0.21 * cos(d * 0.21 + 4.0)
+## Hauteur du sol à la distance `d` et au temps `t` (secondes de course).
+## La houle avance vers le surfeur : la phase glisse à WAVE_SPEED.
+static func ground_at(d: float, t: float = 0.0) -> float:
+	return _raw(d - t * WAVE_SPEED)
+
+
+## Pente du sol (d(ground)/dd) — identique à t constant.
+static func ground_slope_at(d: float, t: float = 0.0) -> float:
+	var e := 0.35
+	return (ground_at(d + e, t) - ground_at(d - e, t)) / (2.0 * e)
 
 
 ## Hauteur de la face à la position latérale `x` (décor de la lèvre).
@@ -67,7 +70,6 @@ static func height_at(x: float) -> float:
 	return last.y
 
 
-## Pente (dy/dx) de la face à la position latérale `x`.
 static func slope_at(x: float) -> float:
 	var first: Vector2 = PROFILE[0]
 	if x <= first.x:
@@ -80,6 +82,5 @@ static func slope_at(x: float) -> float:
 	return 0.0
 
 
-## Angle d'inclinaison de la planche sur la face.
 static func tilt_at(x: float) -> float:
 	return atan(slope_at(x))

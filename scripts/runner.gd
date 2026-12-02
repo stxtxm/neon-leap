@@ -51,6 +51,13 @@ var rush := false
 var speed_ref := 0.0
 var invincible := 0.0
 var air_time := 0.0
+## Sens du run (+1 = vers -z, -1 = vers +z) et horloge locale : la houle
+## voyage, donc la hauteur du sol dépend aussi du temps écoulé.
+var direction := 1.0
+var anim_time := 0.0
+## Poses de tricks : grab (main vers la planche) et pump (accroupi).
+var grab_timer := 0.0
+var pumping := false
 
 var visual: Node3D
 var pivot: Node3D
@@ -556,6 +563,8 @@ func reset() -> void:
 	rush = false
 	invincible = 0.0
 	air_time = 0.0
+	grab_timer = 0.0
+	pumping = false
 	run_phase = 0.0
 	idle_phase = 0.0
 	stretch = 0.0
@@ -593,7 +602,7 @@ func request_jump() -> bool:
 		return false
 	if grounded or coyote > 0.0:
 		# Pop de houle : sauter en montée envoie plus haut, en descente moins.
-		var lip := clampf(Wave.ground_slope_at(-position.z) * 2.4 + 0.45, 0.0, 1.0)
+		var lip := clampf(Wave.ground_slope_at(-position.z * direction, anim_time) * 2.4 + 0.45, 0.0, 1.0)
 		_do_jump(JUMP_VELOCITY * (1.0 + lip * 0.28))
 		grounded = false
 		coyote = 0.0
@@ -614,7 +623,7 @@ func request_slide() -> bool:
 		return false
 	if grounded:
 		sliding = true
-		slide_time = 0.55
+		slide_time = 0.85
 		stretch = -0.1
 		return true
 	if not dive:
@@ -639,6 +648,10 @@ func tick(delta: float, has_ground: bool, speed: float) -> void:
 		_animate_dead(delta)
 		_decay_trail(delta)
 		return
+
+	anim_time += delta
+	if grab_timer > 0.0:
+		grab_timer = maxf(0.0, grab_timer - delta)
 
 	var was_sliding: bool = _was_sliding
 
@@ -715,9 +728,9 @@ func tick(delta: float, has_ground: bool, speed: float) -> void:
 	if absf(x) >= CARVE_LIMIT:
 		steer_velocity = 0.0
 	carve = lerpf(carve, steer_input, minf(1.0, delta * 12.0))
-	# Le sol est la houle le long de la course : y = hauteur de saut au-dessus
-	# de Wave.ground_at(distance), distance = -z.
-	position = Vector3(x, Wave.ground_at(-position.z) + y, position.z)
+	# Le sol est la houle qui voyage : y = hauteur de saut au-dessus de
+	# Wave.ground_at(distance, t), distance = -z * direction.
+	position = Vector3(x, Wave.ground_at(-position.z * direction, anim_time) + y, position.z)
 
 	if sliding:
 		pivot.position.y = 0.46
@@ -747,7 +760,7 @@ func tick(delta: float, has_ground: bool, speed: float) -> void:
 	shadow.scale = Vector3.ONE * clampf(1.0 - y * 0.16, 0.4, 1.0)
 	shadow.position = Vector3(0, 0.02 - y, 0)
 	# L'ombre suit la pente de la houle (pitch sur x) + le lean du carve.
-	var ground_pitch := atan(Wave.ground_slope_at(-position.z))
+	var ground_pitch := atan(Wave.ground_slope_at(-position.z * direction, anim_time))
 	shadow.rotation = Vector3(-PI * 0.5 + ground_pitch * 0.9, 0.0, -carve * 0.12)
 	spray.emitting = alive and grounded and (speed > 2.0 or absf(carve) > 0.2)
 
@@ -756,7 +769,7 @@ func _animate(delta: float, speed: float) -> void:
 	var tilt := clampf(-carve * 0.34, -0.34, 0.34)
 	# La planche épouse la pente de la houle (pitch avant/arrière sur x),
 	# le corps garde un léger roll latéral lié au carve (profondeur).
-	var ground_pitch := atan(Wave.ground_slope_at(-position.z)) if grounded else 0.0
+	var ground_pitch := atan(Wave.ground_slope_at(-position.z * direction, anim_time)) if grounded else 0.0
 	visual.rotation.z = lerp(visual.rotation.z, tilt * 0.6, minf(1.0, delta * 12.0))
 	pivot.rotation.z = lerp(pivot.rotation.z, -carve * 0.14, minf(1.0, delta * 9.0))
 	# Appuis ouverts : buste tourné vers le large comme un vrai surfer.
@@ -786,13 +799,35 @@ func _animate(delta: float, speed: float) -> void:
 		leg_right.rotation.x = lerp(leg_right.rotation.x, -0.25 - tuck, delta * 9.0)
 		leg_left.rotation.z = lerp(leg_left.rotation.z, -0.1, delta * 9.0)
 		leg_right.rotation.z = lerp(leg_right.rotation.z, 0.1, delta * 9.0)
-		arm_left.rotation.x = lerp(arm_left.rotation.x, -0.55, delta * 9.0)
-		arm_right.rotation.x = lerp(arm_right.rotation.x, -0.55, delta * 9.0)
-		arm_left.rotation.z = lerp(arm_left.rotation.z, -0.9, delta * 9.0)
-		arm_right.rotation.z = lerp(arm_right.rotation.z, 0.9, delta * 9.0)
-		pivot.rotation.x = lerp(pivot.rotation.x, -0.16, delta * 8.0)
-		pivot.rotation.z = lerp(pivot.rotation.z, -tilt * 0.4, delta * 10.0)
-		visual.rotation.x = lerp(visual.rotation.x, clampf(-vy * 0.012, -0.22, 0.22), delta * 7.0)
+		if grab_timer > 0.0:
+			# Grab : une main vient chercher la planche, genoux pliés.
+			arm_left.rotation.x = lerp(arm_left.rotation.x, 1.5, delta * 18.0)
+			arm_left.rotation.z = lerp(arm_left.rotation.z, -0.35, delta * 18.0)
+			arm_right.rotation.x = lerp(arm_right.rotation.x, 0.9, delta * 14.0)
+			arm_right.rotation.z = lerp(arm_right.rotation.z, 0.5, delta * 14.0)
+			pivot.rotation.x = lerp(pivot.rotation.x, -0.55, delta * 16.0)
+			visual.rotation.x = lerp(visual.rotation.x, -0.4, delta * 12.0)
+		else:
+			arm_left.rotation.x = lerp(arm_left.rotation.x, -0.55, delta * 9.0)
+			arm_right.rotation.x = lerp(arm_right.rotation.x, -0.55, delta * 9.0)
+			arm_left.rotation.z = lerp(arm_left.rotation.z, -0.9, delta * 9.0)
+			arm_right.rotation.z = lerp(arm_right.rotation.z, 0.9, delta * 9.0)
+			pivot.rotation.x = lerp(pivot.rotation.x, -0.16, delta * 8.0)
+			pivot.rotation.z = lerp(pivot.rotation.z, -tilt * 0.4, delta * 10.0)
+			visual.rotation.x = lerp(visual.rotation.x, clampf(-vy * 0.012, -0.22, 0.22), delta * 7.0)
+	elif pumping:
+		# Pump : accroupi sur la planche, appuie pour charger la vitesse.
+		leg_left.rotation.x = lerp(leg_left.rotation.x, 0.85, delta * 14.0)
+		leg_right.rotation.x = lerp(leg_right.rotation.x, 0.75, delta * 14.0)
+		leg_left.rotation.z = lerp(leg_left.rotation.z, -0.15, delta * 12.0)
+		leg_right.rotation.z = lerp(leg_right.rotation.z, 0.15, delta * 12.0)
+		arm_left.rotation.x = lerp(arm_left.rotation.x, 0.9, delta * 12.0)
+		arm_right.rotation.x = lerp(arm_right.rotation.x, 0.9, delta * 12.0)
+		arm_left.rotation.z = lerp(arm_left.rotation.z, -0.5, delta * 12.0)
+		arm_right.rotation.z = lerp(arm_right.rotation.z, 0.5, delta * 12.0)
+		pivot.rotation.x = lerp(pivot.rotation.x, 0.32, delta * 12.0)
+		pivot.position.y = 0.72 - absf(sin(run_phase * 0.8)) * 0.02
+		visual.rotation.x = lerp(visual.rotation.x, 0.04 + ground_pitch * 0.85, delta * 8.0)
 	elif speed > 1.0:
 		leg_left.rotation.x = lerp(leg_left.rotation.x, 0.25 + sway, delta * 9.0)
 		leg_right.rotation.x = lerp(leg_right.rotation.x, -0.2 - sway, delta * 9.0)
@@ -822,8 +857,9 @@ func _animate(delta: float, speed: float) -> void:
 func _update_trail(delta: float) -> void:
 	if speed_ref > 0.5 and alive and (grounded or y < 0.5):
 		trail_points.append({
-			"pos": Vector3(global_position.x, Wave.ground_at(-global_position.z) + 0.07,
-				global_position.z + 0.55),
+			"pos": Vector3(global_position.x,
+				Wave.ground_at(-global_position.z * direction, anim_time) + 0.07,
+				global_position.z + 0.55 * direction),
 			"age": 0.0,
 		})
 		while trail_points.size() > 14:

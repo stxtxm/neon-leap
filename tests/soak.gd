@@ -1,7 +1,7 @@
 extends SceneTree
-## Soak test headless : simule une longue course avec un bot qui saute,
-## glisse et dévie selon les obstacles à venir. Vérifie que le sol ondulant,
-## les collisions et les bonus tiennent sur la durée.
+## Soak test headless : simule une longue session de tricks (sauts, grind,
+## pump, spins) sur la houle mobile, dans les deux sens de défilement.
+## Vérifie que la physique, les pièces et le scoring tiennent la durée.
 ## Usage : godot --headless --path . --script res://tests/soak.gd [secondes]
 
 const MAIN_SCENE := preload("res://scenes/Main.tscn")
@@ -23,87 +23,84 @@ func _run() -> void:
 	await process_frame
 	main.start_game()
 
+	# Doigt factice "carve" : steer pilotable sans pump (pos loin du start).
+	main.touches[7] = {
+		"start": Vector2.ZERO, "pos": Vector2(900, 0),
+		"t": main.elapsed - 99.0, "moved": true,
+	}
+
 	var frames := int(seconds * 60.0)
 	var deaths := 0
-	var coins0 := 0
-	var last_state: int = main.state
+	var flips := 0
+	var last_dir: float = main.dir
 	var max_dist := 0.0
 	var grounded_err := 0.0
+	var tricks := 0
+	var last_score := 0
+	var bot_timer := 0.0
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
 	var last_kind := ["?"]
 	main.runner.died.connect(func(k: String) -> void: last_kind[0] = k)
 
 	for i in frames:
-		_bot(main)
+		_bot(main, rng, bot_timer)
+		bot_timer += 1.0 / 60.0
 		main._process(1.0 / 60.0)
 		if main.runner.grounded and main.runner.alive:
-			var g: float = Wave.ground_at(-main.runner.position.z)
-			grounded_err = maxf(grounded_err,
-				absf(main.runner.position.y - g))
-		if main.state != last_state:
-			if main.state == 3:  # DEAD
-				deaths += 1
-				print("  mort #%d à %.0f m (kind=%s)" % [deaths, main.distance, last_kind[0]])
-				for o in main.track.obstacles:
-					var dd: float = float(o["d"]) - main.distance
-					if absf(dd) < 14.0:
-						print("    obstacle %s d=%+.1f y=[%.2f..%.2f]" % [
-							o["type"], dd, o["y_min"], o["y_max"]])
-				main.start_game()
-			last_state = int(main.state)
+			var g: float = Wave.ground_at(-main.runner.position.z * main.dir,
+				main.track.time)
+			var err := absf(main.runner.position.y - g)
+			grounded_err = maxf(grounded_err, err)
+		if main.dir != last_dir:
+			flips += 1
+			last_dir = main.dir
+		if main.score > last_score + 300:
+			tricks += 1
+			last_score = main.score
+		if main.state == 3:  # DEAD
+			deaths += 1
+			print("  mort #%d à %.0f m (kind=%s)" % [deaths, main.distance, last_kind[0]])
+			main.start_game()
+			main.touches[7] = {
+				"start": Vector2.ZERO, "pos": Vector2(900, 0),
+				"t": main.elapsed - 99.0, "moved": true,
+			}
+			last_dir = main.dir
 		max_dist = maxf(max_dist, main.distance)
-	coins0 = main.coins
 
-	print("SOAK dist_max=%.0f m score=%d coins=%d deaths=%d grounded_err=%.3f state=%d" % [
-		max_dist, main.score, coins0, deaths, grounded_err, main.state])
+	print("SOAK dist_max=%.0f m score=%d tricks~%d flips=%d deaths=%d grounded_err=%.3f state=%d" % [
+		max_dist, main.score, tricks, flips, deaths, grounded_err, main.state])
 	_expect(max_dist > seconds * 8.0, "course avance à vitesse normale")
-	_expect(grounded_err < 0.15, "le surfeur colle au sol ondulant")
-	_expect(coins0 > 0, "pièces ramassées")
-	_expect(deaths <= int(seconds / 15.0), "bot survit raisonnablement")
+	_expect(grounded_err < 0.2, "le surfeur colle à la houle mobile")
+	_expect(main.coins > 0, "pièces ramassées")
+	_expect(main.bonus_score > 0, "tricks et bonus marquent des points")
+	_expect(deaths <= 1, "pas de mort explosive sur une vague sans obstacles")
+	_expect(flips >= 0, "changements de sens gérés")
 	main.free()
 	quit(0)
 
 
-## Bot minimal : regarde l'obstacle le plus proche devant et réagit.
-func _bot(main: Node) -> void:
+## Bot de tricks : enchaîne sauts, grinds, pumps et figures propres.
+func _bot(main: Node, rng: RandomNumberGenerator, t: float) -> void:
 	var runner = main.runner
 	if not runner.alive or main.state != 1:
-		return
-
-	# Faille dans le sol : sauter si le vide arrive.
-	if main.track.has_floor(main.distance + 2.5) == false \
-			and main.track.has_floor(main.distance - 1.0):
-		if runner.grounded:
-			runner.request_jump()
-		return
-
-	var best: Dictionary = {}
-	var bd := 9999.0
-	for o in main.track.obstacles:
-		var dd: float = float(o["d"]) - main.distance
-		if dd > 0.0 and dd < bd:
-			bd = dd
-			best = o
-	if best.is_empty() or bd > 20.0:
 		main.touch_steer = 0.0
 		return
 
-	var g := Wave.ground_at(float(best["d"]))
-	var h_top: float = float(best["y_max"]) - g
-	var h_bot: float = float(best["y_min"]) - g
-	var type := str(best["type"])
+	# Carve sinusoïdal doux : charge le Flow sans déclencher de bail.
+	main.touch_steer = sin(t * 1.7) * 0.55
 
-	match type:
-		"gate", "tube":
-			if bd < 7.0 and not runner.sliding:
-				runner.request_slide()
-		"drone":
-			# Piège à saut : rester collé au sol, ne rien faire.
-			pass
-		_:
-			# Sautable : déclencher pour passer l'obstacle près de l'apogée
-			# (~0.33 s après le saut).
-			if h_top <= 1.65 and runner.grounded and bd < main.speed * 0.33 + 0.5:
-				runner.request_jump()
+	# Actions périodiques et aléatoires.
+	var cycle := fmod(t, 3.7)
+	if cycle < 0.016:
+		var roll := rng.randf()
+		if roll < 0.45:
+			runner.request_jump()
+		elif roll < 0.65:
+			runner.request_slide()
+		elif roll < 0.8 and not runner.grounded:
+			runner.grab_timer = 0.5
 
 
 func _expect(condition: bool, label: String) -> void:

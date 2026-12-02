@@ -34,16 +34,20 @@ const BOOST_DURATION := 5.0
 const MAGNET_DURATION := 8.0
 const SECTOR_LENGTH := 420.0
 const MILESTONE_EVERY := 250.0
-const START_HINT := "TAP = SAUT · BAS = GLISSE · ↔ EN L'AIR = FIGURE"
+const START_HINT := "TAP = SAUT · GLISSÉ = GRIND · MAINTIENIR = PUMP · ↕↔ = FIGURES"
 const FLOW_DECAY := 5.0
 const FLOW_PUMP := 4.0
 const TAP_MAX := 36.0
+const HOLD_TIME := 0.45
+const SWIPE_MIN := 56.0
 const COIN_BASE := 25
-const NEAR_MISS_SCORE := 20
-const SLIDE_RIDE_POINTS := 25
-const RIDE_FLOW_BOOST := 8.0
-const STAR_POINTS := 300
+const GRIND_POINTS := 40
+const PUMP_POINTS := 60
+const ROC_POINTS := 400
+const AIR_POINTS := 140
+const SLAM_POINTS := 160
 const STEER_IMPULSE_TIME := 0.55
+const STYLE_WINDOW := 4.0
 
 var state := State.TITLE
 var distance := 0.0
@@ -76,20 +80,28 @@ var audio: Node
 var camera_rig: Node3D
 var camera: Camera3D
 
-var touch_start := Vector2.ZERO
-var touch_active := false
-var touch_index := -1
+## Sens de défilement de la houle : +1 = vers -z (droite), -1 = vers +z.
+## Retiré aléatoirement à chaque run puis potentiellement à chaque secteur.
+var dir := 1.0
+## Doigts actifs : index -> {start, pos, t, moved}. Multitouch complet.
+var touches: Dictionary = {}
 var touch_steer := 0.0
 var pump_sign := 0.0
+var _chord := false
+var _chord_scored := false
+var _pump_index := -1
+var _pump_hold := 0.0
 var _slide_held := false
 var _slide_start_distance := 0.0
+## Combo de style : les tricks enchaînés dans STYLE_WINDOW secondes
+## rapportent de plus en plus (multiplicateur jusqu'à ×4).
+var style_combo := 0
+var style_timer := 0.0
 
 var _rush_shown := -1.0
 var _rush_active_shown := false
 var boost_time := 0.0
 var magnet_time := 0.0
-var shield_charges := 0
-var revive_available := false
 var impulse_dir := 0.0
 var impulse_time := 0.0
 var _next_milestone := MILESTONE_EVERY
@@ -184,6 +196,9 @@ func _build_camera() -> void:
 func _process(delta: float) -> void:
 	elapsed += delta
 	shake = maxf(0.0, shake - delta * 2.2)
+	# Une seule horloge pour la houle : le runner interroge le sol au même
+	# temps que le track (pièces, caméra) — pas de désynchronisation en pause.
+	runner.anim_time = track.time
 
 	match state:
 		State.TITLE:
@@ -232,35 +247,35 @@ func _process_playing(delta: float) -> void:
 
 	if impulse_time > 0.0:
 		impulse_time = maxf(0.0, impulse_time - delta)
-	var steer := touch_steer if touch_active else Input.get_axis("ui_left", "ui_right")
+	var steer := touch_steer if not touches.is_empty() else Input.get_axis("ui_left", "ui_right")
 	if absf(steer) < 0.01 and impulse_time > 0.0:
 		steer = impulse_dir
 	runner.set_steer(steer)
 
 	var step := speed * delta
 	distance += step
-	runner.position.z = -distance
+	runner.position.z = -distance * dir
 	runner.tick(delta, track.has_floor(distance), speed)
+
+	# Le doigt immobile charge le pump : vitesse et Flow montent tant qu'il
+	# reste posé (relâché = petit trick "PUMP").
+	_update_pump(delta)
 
 	var now_sliding: bool = runner.sliding
 	if now_sliding and not _slide_held:
 		_slide_held = true
 		_slide_start_distance = distance
-		rush_charge = minf(100.0, rush_charge + RIDE_FLOW_BOOST)
+		rush_charge = minf(100.0, rush_charge + 8.0)
 		shake = maxf(shake, 0.12)
-		hud.announce("RIDE", Palette.GOLD)
+		hud.announce("GRIND", Palette.GOLD)
 		audio.play_sfx("slide", 0.95, -7.0)
 	elif _slide_held and not now_sliding:
 		_slide_held = false
 		if runner.alive:
-			var ride_distance := distance - _slide_start_distance
-			if ride_distance > 0.5:
-				var gain := SLIDE_RIDE_POINTS * mini(maxi(combo, 1), 12)
-				bonus_score += gain
-				score = int(distance * 10.0) + bonus_score
-				hud.set_score(score)
-				hud.announce("RIDE +%d" % gain, Palette.GOLD)
-				audio.play_sfx("rush", 1.0, -7.0)
+			var grind_distance := distance - _slide_start_distance
+			if grind_distance > 0.5:
+				var gain := GRIND_POINTS * mini(maxi(combo, 1), 12)
+				_score_trick("GRIND", gain)
 				shake = maxf(shake, 0.2)
 
 	_update_flow(delta)
@@ -272,12 +287,14 @@ func _process_playing(delta: float) -> void:
 		if combo_timer <= 0.0 and combo > 0:
 			combo = 0
 			hud.set_combo(0)
+	if style_timer > 0.0:
+		style_timer = maxf(0.0, style_timer - delta)
+		if style_timer <= 0.0:
+			style_combo = 0
+			hud.set_combo(0)
 
 	_check_coins(step)
 	_check_pickups()
-	if _check_collision():
-		return
-	_check_near_miss()
 	_check_milestone()
 
 	if runner.y < -6.0:
@@ -296,7 +313,7 @@ func _update_camera(delta: float) -> void:
 	# Plan 2D : la caméra suit le SOL (pas le saut), sinon les bonds
 	# disparaîtraient du cadre. axe écran horizontal = z, vertical = y.
 	var focus_z: float = runner.position.z
-	var ground_y := Wave.ground_at(-focus_z)
+	var ground_y := Wave.ground_at(-focus_z * dir, track.time)
 	var speed_fx := _speed_intensity()
 	var cam_pos := Vector3(CAM_X, ground_y + 1.05 + speed_fx * 0.25, focus_z)
 	var look := Vector3(-100.0, ground_y + 0.55, focus_z)
@@ -361,24 +378,37 @@ func _reset_run() -> void:
 	sector = 0
 	boost_time = 0.0
 	magnet_time = 0.0
-	shield_charges = 0
-	revive_available = false
 	impulse_dir = 0.0
 	impulse_time = 0.0
 	_next_milestone = MILESTONE_EVERY
 	over_shown = false
 	over_delay = 0.0
 	shake = 0.0
-	touch_active = false
 	touch_steer = 0.0
 	pump_sign = 0.0
 	_slide_held = false
+	_chord = false
+	_chord_scored = false
+	_pump_index = -1
+	_pump_hold = 0.0
 	_rush_shown = 0.0
 	_rush_active_shown = false
 
-	track.reset()
+	# Le run part toujours sur une houle dans un sens tiré au sort.
+	dir = 1.0 if randi() % 2 == 0 else -1.0
+	touches.clear()
+	_chord = false
+	_chord_scored = false
+	_pump_index = -1
+	_pump_hold = 0.0
+	style_combo = 0
+	style_timer = 0.0
+
+	track.reset(-1, dir, 0.0)
 	runner.reset()
+	runner.direction = dir
 	runner.position.z = 0.0
+	world.set_dir(dir)
 	_apply_accent(0)
 	world.update_focus(0.0)
 
@@ -396,6 +426,9 @@ func 	_pause_game() -> void:
 	state = State.PAUSED
 	runner.set_steer(0.0)
 	touch_steer = 0.0
+	touches.clear()
+	_pump_index = -1
+	runner.pumping = false
 	hud.show_pause()
 	hud.set_speed_fx(0.0)
 	audio.duck_music(true)
@@ -509,8 +542,9 @@ func _on_update_failed(message: String) -> void:
 func _check_coins(step: float) -> void:
 	var magnet := magnet_time > 0.0
 	var reach := maxf(0.9, step + 0.4) * (1.7 if magnet else 1.0)
-	# Hauteurs absolues : le sol ondule, chaque pièce est à sa propre houle.
-	var ground := Wave.ground_at(distance)
+	# Hauteurs absolues sur la houle mobile : même temps que le track.
+	var t: float = track.time
+	var ground := Wave.ground_at(distance, t)
 	var runner_bottom: float = ground + float(runner.y)
 	var runner_top: float = runner_bottom + (0.6 if runner.sliding else 1.28)
 
@@ -520,7 +554,7 @@ func _check_coins(step: float) -> void:
 		var d := float(coin["d"])
 		if absf(d - distance) > reach:
 			continue
-		var coin_y := Wave.ground_at(d) + float(coin["rel_y"])
+		var coin_y := Wave.ground_at(d, t) + float(coin["rel_y"])
 		if coin_y < runner_bottom - 0.25 or coin_y > runner_top + 0.35:
 			continue
 
@@ -568,47 +602,18 @@ func _check_pickups() -> void:
 			hud.announce("AIMANT !", Palette.MAGENTA)
 			audio.play_sfx("coin", 0.9, -6.0)
 		"shield":
-			shield_charges = 1
-			hud.announce("BOUCLIER !", Palette.LILAC)
-			audio.play_sfx("ui", 1.1, -6.0)
+			# Plus d'obstacles : le bouclier devient un bonus de style.
+			_score_trick("SHIELD", 350)
+			if rush_time <= 0.0:
+				rush_charge = minf(100.0, rush_charge + 10.0)
 		"revive":
-			revive_available = true
-			hud.announce("SECONDE CHANCE !", Palette.ORANGE)
-			hud.flash(Palette.ORANGE, 0.2, 0.6)
-			audio.play_sfx("record", 1.1, -5.0)
+			_score_trick("STAR", 800)
+			if rush_time <= 0.0:
+				rush_charge = minf(100.0, rush_charge + 20.0)
 		_:
-			bonus_score += STAR_POINTS
-			rush_charge = minf(100.0, rush_charge + 8.0)
-			hud.announce("ÉTOILE +%d" % STAR_POINTS, Palette.GOLD)
-			audio.play_sfx("coin", 1.2, -5.0)
-			hud.flash(Palette.GOLD, 0.1, 0.35)
-
-
-func _check_collision() -> bool:
-	if runner.invincible > 0.0:
-		return false
-	var hit: Dictionary = track.check_hit(runner.hitbox(), distance)
-	if hit.is_empty():
-		return false
-	if shield_charges > 0:
-		shield_charges -= 1
-		runner.invincible = 1.5
-		hud.announce("BOUCLIER !", Palette.LILAC)
-		hud.flash(Palette.LILAC, 0.22, 0.45)
-		audio.play_sfx("hit", 1.25, -7.0)
-		shake = maxf(shake, 0.4)
-		return false
-	if revive_available:
-		revive_available = false
-		runner.invincible = 2.6
-		rush_charge = minf(100.0, rush_charge + 30.0)
-		hud.announce("REPARTI !", Palette.MINT)
-		hud.flash(Palette.MINT, 0.28, 0.7)
-		audio.play_sfx("record", 1.0, -4.0)
-		shake = maxf(shake, 0.55)
-		return false
-	_die("hit")
-	return true
+			_score_trick("ÉTOILE", 300)
+			if rush_time <= 0.0:
+				rush_charge = minf(100.0, rush_charge + 8.0)
 
 
 func _check_milestone() -> void:
@@ -621,31 +626,34 @@ func _check_milestone() -> void:
 	audio.play_sfx("ui", 1.15, -8.0)
 
 
-func _check_near_miss() -> void:
-	for obstacle in track.obstacles:
-		if bool(obstacle["passed"]):
-			continue
-		if float(obstacle["d"]) > distance - 0.1:
-			continue
-		obstacle["passed"] = true
-		if not runner.alive:
-			continue
-		# Plan 2D : dépasser un obstacle sans heurter = near miss.
-		bonus_score += NEAR_MISS_SCORE
-		if rush_time <= 0.0:
-			rush_charge = minf(100.0, rush_charge + 3.0)
-		hud.flash(Palette.CYAN, 0.05, 0.22)
-
-
 func _update_sector() -> void:
 	var next_sector := int(distance / SECTOR_LENGTH)
 	if next_sector == sector:
 		return
 	sector = next_sector
-	_apply_accent(sector)
+	# La houle peut changer de sens à chaque secteur : le monde est
+	# reconstruit autour du surfeur dans la nouvelle direction.
+	if randi() % 2 == 0:
+		_flip_dir()
+	else:
+		_apply_accent(sector)
 	var color := Palette.accent_for(sector)
-	hud.announce("HOULE %02d" % (sector + 1), color)
+	var side := "DROITE" if dir > 0.0 else "GAUCHE"
+	hud.announce("HOULE %02d · %s" % [sector + 1, side], color)
 	hud.flash(color, 0.16, 0.5)
+
+
+func _flip_dir() -> void:
+	dir = -dir
+	# Reconstruction complète de la piste dans le nouveau sens, ancrée sur
+	# la distance courante : les modules à venir spawnent devant.
+	track.reset(-1, dir, distance)
+	runner.direction = dir
+	# Repositionner tout de suite : sinon le z garde l'ancien signe une
+	# frame et la houle sauterait visuellement au changement de sens.
+	runner.position.z = -distance * dir
+	world.set_dir(dir)
+	_apply_accent(sector)
 
 
 func _apply_accent(index: int) -> void:
@@ -682,8 +690,11 @@ func _update_flow(delta: float) -> void:
 	if rush_time > 0.0 or not runner.alive:
 		return
 	var amount := absf(runner.carve)
-	if runner.grounded and (runner.sliding or amount > 0.2) and distance > 4.0:
-		rush_charge = minf(100.0, rush_charge + delta * (3.0 + maxf(amount, 0.7) * 9.0))
+	if runner.grounded and (runner.sliding or amount > 0.2 or runner.pumping) and distance > 4.0:
+		var gain := 3.0 + maxf(amount, 0.7) * 9.0
+		if runner.pumping:
+			gain += 6.0
+		rush_charge = minf(100.0, rush_charge + delta * gain)
 		var direction := signf(runner.carve)
 		if pump_sign != 0.0 and direction != pump_sign and amount > 0.45:
 			rush_charge = minf(100.0, rush_charge + FLOW_PUMP)
@@ -695,15 +706,53 @@ func _update_flow(delta: float) -> void:
 		pump_sign = 0.0
 
 
-func _on_trick(label: String, points: int) -> void:
+## Doigt posé sans bouger : pump. Le relâchement après HOLD_TIME rapporte
+## un trick PUMP ; tant que le doigt reste, la vitesse et le Flow montent.
+func _update_pump(delta: float) -> void:
+	var found := -1
+	for index in touches:
+		var t: Dictionary = touches[index]
+		var held := elapsed - float(t["t"])
+		var moved := (t["pos"] as Vector2).distance_to(t["start"])
+		if held > HOLD_TIME and moved < 30.0 and state == State.PLAYING:
+			found = index
+			break
+	_pump_index = found
+	runner.pumping = found >= 0 and runner.grounded
+	if found >= 0:
+		_pump_hold += delta
+		# La pompe recharge la vitesse par palier et gonfle le Flow.
+		if _pump_hold > 0.4:
+			speed = minf(MAX_SPEED * 1.15, speed + delta * 2.4)
+			rush_charge = minf(100.0, rush_charge + delta * 9.0)
+	else:
+		if _pump_hold > 0.8 and runner.alive:
+			_score_trick("PUMP", PUMP_POINTS)
+		_pump_hold = 0.0
+
+
+## Score un trick : les enchaînements dans STYLE_WINDOW s multiplient.
+func _score_trick(label: String, base_points: int) -> void:
 	if not runner.alive:
 		return
+	style_combo = mini(style_combo + 1, 8)
+	style_timer = STYLE_WINDOW
+	var mult := 1.0 + float(style_combo - 1) * 0.25
+	var points := int(base_points * mult)
 	bonus_score += points
 	if rush_time <= 0.0:
 		rush_charge = minf(100.0, rush_charge + 16.0)
-	hud.announce("%s  +%d" % [label, points], Palette.GOLD)
-	audio.play_sfx("rush", 1.08, -7.0)
+	var suffix := ""
+	if style_combo > 1:
+		suffix = " ×%d" % style_combo
+		hud.announce("%s%s  +%d" % [label, suffix, points], Palette.GOLD)
+	if label != "GRIND":
+		audio.play_sfx("rush", 1.08, -7.0)
 	shake = maxf(shake, 0.22)
+
+
+func _on_trick(label: String, points: int) -> void:
+	_score_trick(label, points)
 
 
 func _update_rush_hud() -> void:
@@ -745,8 +794,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_end_pointer(touch.index, touch.position)
 	elif event is InputEventScreenDrag:
 		var drag_event := event as InputEventScreenDrag
-		if touch_active and drag_event.index == touch_index:
-			_update_touch_steer(drag_event.position)
+		_update_touch(drag_event.index, drag_event.position)
 	elif event is InputEventMouseButton:
 		var mouse := event as InputEventMouseButton
 		if mouse.button_index == MOUSE_BUTTON_LEFT:
@@ -755,54 +803,105 @@ func _unhandled_input(event: InputEvent) -> void:
 			else:
 				_end_pointer(-1, mouse.position)
 	elif event is InputEventMouseMotion:
-		if touch_active and touch_index == -1:
-			_update_touch_steer((event as InputEventMouseMotion).position)
+		_update_touch(-1, (event as InputEventMouseMotion).position)
 	elif event is InputEventKey:
 		var key := event as InputEventKey
 		if key.pressed and not key.echo:
 			_handle_key(key)
 
 
+# ------------------------------------------------------------ gestes (multitouch)
+##
+## Chaque doigt est suivi dans `touches`. Au relâchement on classe le geste :
+##   tap court            -> SAUT
+##   swipe bas            -> GRIND (glissé) au sol, dive en l'air
+##   swipe haut           -> AIR (grab) en l'air, grand saut au sol
+##   swipe gauche/droite  -> steer / figure (air spin géré par le runner)
+##   maintien > HOLD_TIME -> PUMP (vitesse + Flow, relâché = trick)
+##   deux doigts ensemble -> ROC (gross bonus, une fois par accord)
+
 func _begin_pointer(index: int, at: Vector2) -> void:
-	if state != State.PLAYING or touch_active:
+	if state != State.PLAYING or touches.has(index):
 		return
-	touch_active = true
-	touch_index = index
-	touch_start = at
-	touch_steer = 0.0
+	touches[index] = {
+		"start": at,
+		"pos": at,
+		"t": elapsed,
+		"moved": false,
+	}
+	# Accord : un deuxième doigt posé pendant qu'un autre est actif.
+	if touches.size() >= 2:
+		_chord = true
+		_chord_scored = false
 
 
-func _update_touch_steer(at: Vector2) -> void:
-	var offset := at.x - touch_start.x
-	if absf(offset) < 8.0:
-		touch_steer = 0.0
-	else:
-		touch_steer = clampf(offset / 85.0, -1.0, 1.0)
+func _update_touch(index: int, at: Vector2) -> void:
+	if not touches.has(index):
+		return
+	var t: Dictionary = touches[index]
+	t["pos"] = at
+	if (at as Vector2).distance_to(t["start"]) > 22.0:
+		t["moved"] = true
+	# Le steer du carve suit le doigt le plus récent qui glisse.
+	var offset := at.x - (t["start"] as Vector2).x
+	touch_steer = clampf(offset / 85.0, -1.0, 1.0)
 
 
 func _end_pointer(index: int, at: Vector2) -> void:
-	if not touch_active or index != touch_index:
+	if not touches.has(index):
 		return
-	touch_active = false
-	touch_index = -1
-	touch_steer = 0.0
-	if state != State.PLAYING:
+	var t: Dictionary = touches[index]
+	touches.erase(index)
+	if touches.is_empty():
+		touch_steer = 0.0
+		_chord = false
+	if state != State.PLAYING or not runner.alive:
 		return
 
-	var drag := at - touch_start
-	if drag.length() < TAP_MAX:
+	var held := elapsed - float(t["t"])
+	var moved := bool(t["moved"])
+	var drag: Vector2 = at - (t["start"] as Vector2)
+
+	# ROC : deux doigts qui se touchent ensemble — petite fenêtre de timing.
+	if _chord and not _chord_scored and held < 0.7 and drag.length() < TAP_MAX * 1.4:
+		_chord_scored = true
+		_score_trick("ROC", ROC_POINTS)
+		hud.flash(Palette.MAGENTA, 0.2, 0.6)
+		return
+
+	# Tap : geste le plus court et le moins ample gagne.
+	if held < 0.32 and drag.length() < TAP_MAX:
+		# Tap pendant qu'un autre doigt pompe = petit ollie de pump.
 		runner.request_jump()
 		return
-	if absf(drag.y) > absf(drag.x) and drag.y > 0.0:
-		if runner.request_slide():
-			audio.play_sfx("slide", 0.95, -7.0)
-	elif absf(drag.y) > absf(drag.x) and drag.y < 0.0:
-		runner.request_jump()
-	elif absf(drag.x) > 56.0:
-		# Carve impulsé : le doigt repart, la planche continue un court instant —
-		# on peut enchainer tap = saut sans lâcher le cap.
-		impulse_dir = signf(drag.x)
-		impulse_time = STEER_IMPULSE_TIME
+
+	# Glissé : la direction dominante décide du trick.
+	if drag.length() >= SWIPE_MIN:
+		if absf(drag.y) >= absf(drag.x):
+			if drag.y > 0.0:
+				# GRIND : plaqué au sol, recharge le Flow, points à la sortie.
+				if runner.request_slide():
+					audio.play_sfx("slide", 0.95, -7.0)
+			else:
+				# AIR : grab en l'air, grand ollie au sol.
+				if runner.grounded:
+					runner.request_jump()
+				else:
+					runner.grab_timer = 0.55
+					_score_trick("AIR", AIR_POINTS)
+		else:
+			# Latéral : carve/figure — l'air spin est déjà géré par le
+			# steer du runner, on ajoute juste l'impulsion pour le sol.
+			impulse_dir = signf(drag.x)
+			impulse_time = STEER_IMPULSE_TIME
+			if not runner.grounded:
+				runner.set_steer(signf(drag.x))
+		return
+
+	# Doigt posé longtemps sans bouger : fin de pump (le scoring est dans
+	# _update_pump quand plus aucun doigt ne pompe).
+	if held >= HOLD_TIME:
+		return
 
 
 func _handle_key(event: InputEventKey) -> void:

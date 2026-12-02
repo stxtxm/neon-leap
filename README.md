@@ -1,10 +1,12 @@
 # Shorebreak Surfers
 
-Runner de surf cartoon 3D au couchant en portrait, fait avec Godot 4.7 pour Android,
-au style crayon pastel. Carve continu sur la face de la vague, sauts et
-double-sauts, glisses et tubes, bonus à collecter (étoiles, aimant à
-coquillages, bouclier, boost, seconde chance) et jauge de flow qui déclenche
-le boost max.
+Runner de surf cartoon au couchant en portrait, fait avec Godot 4.7 pour
+Android, au style crayon pastel. Vue 2D de profil sur une houle qui voyage et
+défile aléatoirement vers la gauche ou la droite à chaque secteur. Aucun
+obstacle : le jeu est 100 % tricks — tap = saut, glissé = grind, maintien =
+pump, swipes = figures (grab, slam, 180/360/720), double-doigt = ROC. Les
+tricks enchaînés remplissent un combo de style, la jauge de flow déclenche
+le boost max et les coquillages/bonus parsèment la vague.
 
 ## Jouer
 

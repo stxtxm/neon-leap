@@ -201,7 +201,7 @@ func _build_hud() -> void:
 	combo_value.offset_top = 118
 	combo_value.offset_bottom = 150
 
-	hint_label = _label("TAP = SAUT · GLISSE = DODGE", 17, Palette.MUTED, SEMI)
+	hint_label = _label("TAP = SAUT · GLISSÉ = GRIND · MAINTENIR = PUMP", 17, Palette.MUTED, SEMI)
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint_label.add_theme_constant_override("outline_size", 5)
 	hint_label.add_theme_color_override("font_outline_color", Color(Palette.PAPER.r, Palette.PAPER.g, Palette.PAPER.b, 0.9))
@@ -339,7 +339,7 @@ func _build_title() -> void:
 	gap4.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(gap4)
 
-	var hint1 := _label("TAP = SAUT · GLISSE = DODGE · CARVE = ÉVITER", 16, Palette.MUTED, SEMI)
+	var hint1 := _label("TAP = SAUT · GLISSÉ = GRIND · MAINTENIR = PUMP · ↕↔ = FIGURES", 16, Palette.MUTED, SEMI)
 	hint1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(hint1)
 

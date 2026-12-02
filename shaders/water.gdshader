@@ -20,6 +20,10 @@ uniform float crest_span = 1.6;
 uniform float sun_power = 1.0;
 uniform float opacity = 1.0;
 uniform bool flat_mode = false;
+// Sens de défilement du run (+1 = vers -z, -1 = vers +z) et vitesse de
+// propagation de la houle vers le surfeur — doit matcher Wave.ground_at().
+uniform float wave_dir = 1.0;
+uniform float wave_speed = 2.6;
 
 varying vec3 v_world;
 varying vec3 v_normal_world;
@@ -31,8 +35,8 @@ float hash12(vec2 p) {
 }
 
 // Houle de surf le long de la course : STRICTEMENT identique à
-// Wave.ground_at() dans scripts/wave.gd — le CPU et le GPU doivent placer
-// le sol au même endroit. d = distance parcourue = -z monde.
+// Wave.ground_at(d, t) dans scripts/wave.gd — le CPU et le GPU doivent placer
+// le sol au même endroit. d = distance parcourue, décalée par le temps.
 float ground_wave(float d) {
 	return 1.15 * sin(d * 0.045)
 		+ 0.60 * sin(d * 0.11 + 1.3)
@@ -43,13 +47,16 @@ void vertex() {
 	vec3 wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float wave = 0.0;
 	if (!flat_mode) {
-		wave = ground_wave(-wpos.z);
+		// d_monde = -z * wave_dir ; la houle avance vers le surfeur à
+		// wave_speed m/s, comme Wave.ground_at(d, t) côté CPU.
+		float d = -wpos.z * wave_dir - TIME * wave_speed;
+		wave = ground_wave(d);
 		VERTEX.y += wave;
 	}
 	v_world = wpos + vec3(0.0, wave, 0.0);
 	v_normal_world = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	// Petite houle : la surface respire sans décrocher le surfeur.
-	float swell = sin(wpos.z * 0.42 - TIME * 0.85 + wpos.x * 0.2);
+	float swell = sin(wpos.z * wave_dir * 0.42 - TIME * 0.85 + wpos.x * 0.2);
 	VERTEX.y += swell * 0.045;
 }
 

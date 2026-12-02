@@ -29,6 +29,7 @@ var crest_spray: CPUParticles3D
 var crest_material_particles: ShaderMaterial
 var lighthouse_glow: ShaderMaterial
 var accent := Palette.CYAN
+var dir := 1.0
 var time := 0.0
 var gulls: Array[Dictionary] = []
 var clouds: Array[Dictionary] = []
@@ -139,6 +140,8 @@ func _build_ocean() -> void:
 	ocean_material.set_shader_parameter("crest_span", 10.0)
 	ocean_material.set_shader_parameter("sun_power", 1.25)
 	ocean_material.set_shader_parameter("flat_mode", true)
+	ocean_material.set_shader_parameter("wave_dir", dir)
+	ocean_material.set_shader_parameter("wave_speed", Wave.WAVE_SPEED)
 	ocean = MeshInstance3D.new()
 	ocean.name = "Ocean"
 	ocean.mesh = plane
@@ -172,6 +175,8 @@ func _build_wave() -> void:
 	wall_material.set_shader_parameter("crest_span", 1.7)
 	wall_material.set_shader_parameter("sun_power", 1.0)
 	wall_material.set_shader_parameter("flat_mode", false)
+	wall_material.set_shader_parameter("wave_dir", dir)
+	wall_material.set_shader_parameter("wave_speed", Wave.WAVE_SPEED)
 
 	var wall := MeshInstance3D.new()
 	wall.name = "WaveWall"
@@ -195,8 +200,10 @@ func _make_wave_mesh() -> ArrayMesh:
 	var xs: Array[float] = [WALL_X_START]
 	for i in range(start, Wave.PROFILE.size()):
 		xs.append(Wave.PROFILE[i].x)
-	var z_start := 40.0
-	var z_end := -250.0
+	# Le mur couvre les DEUX sens de défilement : la houle peut rouler vers
+	# -z ou +z selon le secteur, le rideau de fond ne doit jamais manquer.
+	var z_start := 290.0
+	var z_end := -290.0
 	var step := 6.0
 	var z_steps := int((z_start - z_end) / step)
 	var count := xs.size()
@@ -472,23 +479,34 @@ func _build_horizon_foam() -> void:
 	add_child(horizon_foam)
 
 
+func set_dir(value: float) -> void:
+	dir = value
+	if ocean_material != null:
+		ocean_material.set_shader_parameter("wave_dir", dir)
+	if wall_material != null:
+		wall_material.set_shader_parameter("wave_dir", dir)
+
+
 func update_focus(player_z: float) -> void:
 	if ocean != null:
-		ocean.position.z = player_z - 190.0
+		# Océan recentré : il couvre les deux directions de défilement.
+		ocean.position.z = player_z
 	if wall_root != null:
 		wall_root.position.z = player_z
+	# Le décor lointain suit le sens de la houle : devant = -z * dir.
+	var ahead := -dir
 	if islands_root != null:
-		islands_root.position.z = player_z - 160.0
+		islands_root.position.z = player_z + ahead * 160.0
 	if clouds_root != null:
-		clouds_root.position.z = player_z - 60.0
+		clouds_root.position.z = player_z + ahead * 60.0
 	if gulls_root != null:
-		gulls_root.position.z = player_z - 70.0
+		gulls_root.position.z = player_z + ahead * 70.0
 	if mist != null:
-		mist.position.z = player_z - 20.0
+		mist.position.z = player_z + ahead * 20.0
 	if crest_spray != null:
-		crest_spray.position.z = player_z - 16.0
+		crest_spray.position.z = player_z + ahead * 16.0
 	if horizon_foam != null:
-		horizon_foam.position.z = player_z - 236.0
+		horizon_foam.position.z = player_z + ahead * 236.0
 
 
 func set_accent(color: Color) -> void:

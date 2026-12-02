@@ -161,38 +161,31 @@ func _test_track() -> void:
 	track.reset(1234)
 
 	_expect(track.has_floor(0.0), "sol au départ")
-	_expect(not track.has_floor(9999.0), "pas de sol à l'infini")
+	_expect(track.has_floor(9999.0), "sol continu (plus de trous)")
 	_expect(track.floor_ranges.size() > 0, "tronçons de sol générés")
 	_expect(track.next_module > 0, "modules préchauffés")
 
 	track.debug_force_gap(10.0, 20.0)
-	_expect(not track.has_floor(15.0), "trou détecté")
+	_expect(not track.has_floor(15.0), "trou de debug détecté")
 	_expect(track.has_floor(25.0), "sol après le trou")
 	track.debug_clear_debug_gaps()
 
-	track.debug_spawn_obstacle("block", 1, 50.0)
-	var standing := runner_hitbox(0.0, false)
-	_expect(not track.check_hit(standing, 50.0).is_empty(), "collision debout sur bloc")
-	_expect(track.check_hit(standing, 60.0).is_empty(), "pas de collision hors zone")
-
-	track.debug_spawn_obstacle("gate", 1, 70.0)
-	var sliding := runner_hitbox(0.0, true)
-	_expect(not track.check_hit(standing, 70.0).is_empty(), "portique bloquant debout")
-	_expect(track.check_hit(sliding, 70.0).is_empty(), "portique franchissable en glissade")
-
 	track.debug_spawn_coin(0.0, 1.0, 30.0)
 	_expect(track.coins.size() > 0, "pièce générée")
+	var coin_z: float = (track.coins[track.coins.size() - 1]["node"] as Node3D).position.z
+	_expect(coin_z < 0.0, "pièce devant dans le sens +1")
+
+	# Sens inverse : les modules et pièces doivent apparaître en +z.
+	track.reset(1234, -1.0, 60.0)
+	_expect(track.dir == -1.0, "direction inverse appliquée")
+	track.ensure_ahead(60.0)
+	var found_pos := false
+	for coin in track.coins:
+		if float(coin["d"]) > 60.0:
+			found_pos = (coin["node"] as Node3D).position.z > 0.0
+			break
+	_expect(found_pos, "pièces spawnent en +z quand dir=-1")
 	track.free()
-
-
-func runner_hitbox(x: float, sliding: bool) -> Dictionary:
-	return {
-		"x": x,
-		"y": 0.0,
-		"z": 0.0,
-		"half_w": 0.36,
-		"top": 0.6 if sliding else 1.28,
-	}
 
 
 func _test_run_loop() -> void:
@@ -201,7 +194,11 @@ func _test_run_loop() -> void:
 	root.add_child(main)
 	await process_frame
 	main.start_game()
-	main.touch_active = true
+	# Doigt factice qui glisse : steer positif sans déclencher le pump.
+	main.touches[7] = {
+		"start": Vector2.ZERO, "pos": Vector2(400, 0),
+		"t": main.elapsed - 10.0, "moved": true,
+	}
 	main.touch_steer = 1.0
 	for i in 150:
 		main._process(1.0 / 60.0)

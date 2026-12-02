@@ -1,8 +1,9 @@
 extends Node3D
-## Vague infinie : sections d'eau, récifs à sauter, rochers, lèvres de barre,
-## pilotis, méduses et coquillages. La difficulté monte avec la distance.
-
-signal near_miss(world_pos: Vector3)
+## Vague infinie : ruban d'eau qui ondule, coquillages et bonus. AUCUN
+## obstacle — le gameplay est 100% tricks : le surfeur glisse sur la houle,
+## enchaîne les figures et marque des points. `dir` choisit le sens de
+## défilement (+1 = vers -z, -1 = vers +z) ; il est appliqué à toutes les
+## positions monde (-d * dir) pendant que la physique reste en espace d.
 
 const Palette = preload("res://scripts/palette.gd")
 const Wave = preload("res://scripts/wave.gd")
@@ -12,10 +13,6 @@ const FOAM_SHADER = preload("res://shaders/foam.gdshader")
 const L := 5.0
 const W := 13.0
 const HALF_W := 6.5
-## Couloirs de PROFONDEUR (axe x) : la caméra est de profil, seule la hauteur
-## compte pour sauter/glisser — x sert à se décaler vers l'avant ou l'arrière
-## de la vague pour esquiver les obstacles qui ne couvrent pas toute la largeur.
-const LANES := [-2.6, 0.0, 2.6]
 const HORIZON := 140.0
 const PRUNE_BEHIND := 40.0
 
@@ -24,18 +21,15 @@ var seed_value := -1
 var time := 0.0
 var sector := 0
 var accent := Palette.CYAN
+## +1 : le run avance vers -z (droite à l'écran). -1 : vers +z (gauche).
+var dir := 1.0
 
 var next_module := 0
-var gap_remaining := 0
-var last_gap_end := -100.0
-var last_obstacle_d := -100.0
-var next_obstacle_d := 42.0
 var last_pickup_d := -100.0
 
 var module_roots: Array[Dictionary] = []
 var floor_ranges: Array[Vector2] = []
 var debug_gaps: Array[Vector2] = []
-var obstacles: Array[Dictionary] = []
 var coins: Array[Dictionary] = []
 var pickups: Array[Dictionary] = []
 var decor_anim: Array[Dictionary] = []
@@ -49,8 +43,9 @@ func _ready() -> void:
 	_build_assets()
 
 
-func reset(value: int = -1) -> void:
+func reset(value: int = -1, dir_value: float = 1.0, start_d: float = 0.0) -> void:
 	seed_value = value
+	dir = dir_value
 	if value == -1:
 		rng.randomize()
 	else:
@@ -58,30 +53,27 @@ func reset(value: int = -1) -> void:
 	for child in get_children():
 		remove_child(child)
 		child.queue_free()
-	# Quelques modules derrière le départ : la caméra poursuite est à +6 m.
-	next_module = -4
-	gap_remaining = 0
-	last_gap_end = -100.0
-	last_obstacle_d = -100.0
-	next_obstacle_d = 42.0
+	# Modules autour de start_d : reconstruction à mi-parcours possible
+	# (changement de sens de la houle en cours de run).
+	next_module = int(start_d / L) - 4
 	last_pickup_d = -100.0
 	module_roots.clear()
 	floor_ranges.clear()
 	debug_gaps.clear()
-	obstacles.clear()
 	coins.clear()
 	pickups.clear()
 	decor_anim.clear()
 	sector = 0
 	accent = Palette.accent_for(0)
 	_apply_accent()
-	while next_module * L < HORIZON:
+	while next_module * L < start_d + HORIZON:
 		_spawn_module(next_module)
 		next_module += 1
 
 
 func _process(delta: float) -> void:
 	time += delta
+	# La houle voyage : pièces et bonus suivent la hauteur du sol au temps t.
 	for coin in coins:
 		if bool(coin["taken"]):
 			continue
@@ -90,13 +82,8 @@ func _process(delta: float) -> void:
 			continue
 		var phase := float(coin["phase"])
 		node.rotation.y = time * 2.2 + phase
-		node.position.y = float(coin["base_y"]) + sin(time * 3.1 + phase) * 0.08
-	for obstacle in obstacles:
-		if not is_instance_valid(obstacle["node"]):
-			continue
-		if str(obstacle["type"]) == "drone":
-			var base_y := float(obstacle["base_y"])
-			obstacle["node"].position.y = base_y + sin(time * 2.2 + float(obstacle["phase"])) * 0.14
+		node.position.y = Wave.ground_at(float(coin["d"]), time) \
+			+ float(coin["rel_y"]) + sin(time * 3.1 + phase) * 0.08
 	for pickup in pickups:
 		if bool(pickup["taken"]):
 			continue
@@ -105,7 +92,8 @@ func _process(delta: float) -> void:
 			continue
 		var pphase := float(pickup["phase"])
 		pnode.rotation.y = time * 1.8 + pphase
-		pnode.position.y = float(pickup["base_y"]) + sin(time * 2.6 + pphase) * 0.12
+		pnode.position.y = Wave.ground_at(float(pickup["d"]), time) \
+			+ float(pickup["rel_y"]) + sin(time * 2.6 + pphase) * 0.12
 	for item in decor_anim:
 		var node: Node3D = item["node"]
 		if not is_instance_valid(node):
@@ -131,6 +119,8 @@ func _build_materials() -> void:
 	water.set_shader_parameter("crest_span", 1.3)
 	water.set_shader_parameter("sun_power", 1.0)
 	water.set_shader_parameter("flat_mode", false)
+	water.set_shader_parameter("wave_dir", dir)
+	water.set_shader_parameter("wave_speed", Wave.WAVE_SPEED)
 	materials["water"] = water
 
 	materials["water_deep"] = Palette.standard(Color("#cfe9e2"), Color("#dff2ec"), 0.05, 0.0, 0.85)
@@ -142,8 +132,6 @@ func _build_materials() -> void:
 	materials["rope"] = Palette.standard(Color("#efe0c8"), Color("#f4e8d2"), 0.05, 0.0, 0.9)
 	materials["buoy"] = Palette.standard(Palette.MAGENTA, Palette.MAGENTA, 0.4, 0.0, 0.55)
 	materials["buoy_band"] = Palette.standard(Color("#7a6a58"), Color("#7a6a58"), 0.1, 0.0, 0.6)
-	materials["curtain"] = Palette.glass(Palette.CYAN.lerp(Palette.FOAM, 0.5), 0.28)
-	materials["curtain_foam"] = Palette.neon(Palette.FOAM, 1.4)
 	materials["jelly"] = Palette.glass(Palette.MINT.lerp(Palette.CYAN, 0.5), 0.35)
 	materials["jelly_glow"] = Palette.neon(Palette.CYAN, 1.0)
 	materials["shell"] = Palette.standard(Color("#ffe2b0"), Palette.GOLD, 0.7, 0.0, 0.55)
@@ -188,10 +176,6 @@ func _build_assets() -> void:
 	foam_cross.size = Vector2(W, 0.75)
 	assets["foam_cross"] = foam_cross
 
-	var reef_shelf := PlaneMesh.new()
-	reef_shelf.size = Vector2(W, L)
-	assets["reef_shelf"] = reef_shelf
-
 	var rock := CylinderMesh.new()
 	rock.top_radius = 0.04
 	rock.bottom_radius = 0.78
@@ -199,44 +183,6 @@ func _build_assets() -> void:
 	rock.radial_segments = 5
 	rock.rings = 1
 	assets["rock"] = rock
-
-	var rock_small := CylinderMesh.new()
-	rock_small.top_radius = 0.03
-	rock_small.bottom_radius = 0.42
-	rock_small.height = 0.95
-	rock_small.radial_segments = 5
-	rock_small.rings = 1
-	assets["rock_small"] = rock_small
-
-	var piling := CylinderMesh.new()
-	piling.top_radius = 0.26
-	piling.bottom_radius = 0.32
-	piling.height = 4.6
-	piling.radial_segments = 8
-	assets["piling"] = piling
-
-	var piling_band := TorusMesh.new()
-	piling_band.inner_radius = 0.28
-	piling_band.outer_radius = 0.36
-	piling_band.rings = 12
-	piling_band.ring_segments = 4
-	assets["piling_band"] = piling_band
-
-	var curtain := BoxMesh.new()
-	curtain.size = Vector3(2.0, 1.45, 0.07)
-	assets["curtain"] = curtain
-
-	var gate_post := BoxMesh.new()
-	gate_post.size = Vector3(0.14, 2.7, 0.16)
-	assets["gate_post"] = gate_post
-
-	var gate_beam := BoxMesh.new()
-	gate_beam.size = Vector3(2.35, 0.24, 0.3)
-	assets["gate_beam"] = gate_beam
-
-	var gate_laser := BoxMesh.new()
-	gate_laser.size = Vector3(2.0, 0.04, 0.06)
-	assets["gate_laser"] = gate_laser
 
 	var jelly := SphereMesh.new()
 	jelly.radius = 0.4
@@ -307,7 +253,6 @@ func _build_assets() -> void:
 	pickup_star.radius = 0.3
 	pickup_star.height = 0.6
 	pickup_star.radial_segments = 8
-	pickup_star.rings = 4
 	assets["pickup_star"] = pickup_star
 
 
@@ -316,6 +261,8 @@ func _apply_accent() -> void:
 		return
 	var water: ShaderMaterial = materials["water"]
 	water.set_shader_parameter("accent_color", accent)
+	water.set_shader_parameter("wave_dir", dir)
+	water.set_shader_parameter("wave_speed", Wave.WAVE_SPEED)
 	var shell: StandardMaterial3D = materials["shell"]
 	shell.emission = accent.lerp(Palette.GOLD, 0.6)
 
@@ -326,40 +273,26 @@ func set_sector(value: int) -> void:
 	_apply_accent()
 
 
+func set_dir(value: float) -> void:
+	dir = value
+	_apply_accent()
+
+
 # ---------------------------------------------------------------- collisions
 
 
-func has_floor(distance: float) -> bool:
+func has_floor(_distance: float) -> bool:
+	# Plus de trous sur la vague : le sol est continu. Les gaps de test
+	# restent gérés pour la physique du runner.
 	for gap in debug_gaps:
-		if distance >= gap.x and distance <= gap.y:
+		if _distance >= gap.x and _distance <= gap.y:
 			return false
-	for span in floor_ranges:
-		if distance >= span.x and distance < span.y:
-			return true
-	return false
-
-
-func check_hit(hitbox: Dictionary, distance: float) -> Dictionary:
-	# Le hitbox est relatif au sol ; les obstacles stockent des bornes absolues.
-	var ground := Wave.ground_at(distance)
-	var bottom: float = ground + float(hitbox["y"])
-	var top: float = bottom + float(hitbox["top"])
-	for obstacle in obstacles:
-		if float(distance) < float(obstacle["d"]) - float(obstacle["half_z"]) - 0.4:
-			continue
-		if float(distance) > float(obstacle["d"]) + float(obstacle["half_z"]) + 0.4:
-			continue
-		if absf(float(hitbox["x"]) - float(obstacle["x"])) > float(obstacle["half_w"]) + float(hitbox["half_w"]):
-			continue
-		if top <= float(obstacle["y_min"]) or bottom >= float(obstacle["y_max"]):
-			continue
-		return obstacle
-	return {}
+	return true
 
 
 func check_pickup(hitbox: Dictionary, distance: float, reach: float = 1.0) -> Dictionary:
-	# Même conversion que check_hit : tout est comparé en hauteur absolue.
-	var ground := Wave.ground_at(distance)
+	# Hauteurs absolues sur la houle mobile.
+	var ground := Wave.ground_at(distance, time)
 	var bottom: float = ground + float(hitbox["y"])
 	var top: float = bottom + float(hitbox["top"])
 	for pickup in pickups:
@@ -368,7 +301,7 @@ func check_pickup(hitbox: Dictionary, distance: float, reach: float = 1.0) -> Di
 		var d := float(pickup["d"])
 		if absf(d - float(distance)) > reach:
 			continue
-		var py := float(pickup["base_y"])
+		var py := Wave.ground_at(d, time) + float(pickup["rel_y"])
 		if py < bottom - 0.55 or py > top + 0.6:
 			continue
 		return pickup
@@ -395,48 +328,14 @@ func _spawn_module(index: int) -> void:
 	add_child(root)
 	module_roots.append({"root": root, "d0": d0})
 
-	if gap_remaining > 0:
-		gap_remaining -= 1
-		_build_reef(root, d0)
-		if gap_remaining == 0:
-			_spawn_gap_lip(root, d0 + L)
-		return
-
-	if _can_open_gap(d0):
-		var gap_modules := 1
-		if d0 > 480.0 and rng.randf() < 0.32:
-			gap_modules = 2
-		gap_remaining = gap_modules - 1
-		_build_reef(root, d0)
-		_spawn_gap_lip(root, d0)
-		if gap_remaining == 0:
-			_spawn_gap_lip(root, d0 + L)
-		var gap_end := d0 + gap_modules * L
-		_spawn_coin_arc(LANES[1], d0 - 1.4, gap_end - d0 + 3.6, 6, 1.25)
-		last_gap_end = gap_end
-		next_obstacle_d = maxf(next_obstacle_d, gap_end + 11.0)
-		return
-
 	_build_water(root, d0)
 	_maybe_decor(root, index, d0)
-	_maybe_obstacle(root, d0)
-	_maybe_coin_row(d0)
+	_maybe_coins(d0)
 	_maybe_pickup(d0)
 
 
-func _can_open_gap(d0: float) -> bool:
-	if d0 < 95.0:
-		return false
-	if d0 - last_gap_end < 34.0:
-		return false
-	if d0 - last_obstacle_d < 18.0:
-		return false
-	var chance := clampf(0.045 + d0 / 1800.0 * 0.19, 0.045, 0.24)
-	return rng.randf() < chance
-
-
 func _build_water(root: Node3D, d0: float) -> void:
-	var center := Vector3(0, 0, -d0 - L * 0.5)
+	var center := Vector3(0, 0, -(d0 + L * 0.5) * dir)
 	_mesh(assets["surface"], materials["water"], root, center, Vector3.ZERO, false)
 	# Ecume le long des deux bords du ruban : le sol est généré par le shader,
 	# les lignes restent au ras de l'eau (y ~ 0).
@@ -448,8 +347,8 @@ func _build_water(root: Node3D, d0: float) -> void:
 
 
 ## Ruban de jeu : plan horizontal (y = 0 en local), large de PLAY_X, que le
-## shader eau déplace verticalement selon Wave.ground_at(-z monde). Vu de
-## profil par la caméra, il dessine la houle qui roule sous le surfeur.
+## shader eau déplace verticalement selon Wave.ground_at(d, t). La position
+## monde du module applique dir : -d*dir couvre les deux sens de run.
 func _build_surface_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -504,71 +403,66 @@ func _add_floor_range(start_d: float, end_d: float) -> void:
 	floor_ranges.append(Vector2(start_d, end_d))
 
 
-func _build_reef(root: Node3D, d0: float) -> void:
-	var center := Vector3(0, 0, -d0 - L * 0.5)
-	# Le récif est sous la houle : creux profond pour que le sol qui ondule
-	# passe toujours au-dessus quand il n'y a pas de planche.
-	_mesh(assets["reef_shelf"], materials["reef"], root,
-		center + Vector3(0, -2.45, 0), Vector3.ZERO, false)
-	for i in 4:
-		var x := rng.randf_range(-HALF_W + 1.2, HALF_W - 1.2)
-		var z := -d0 - rng.randf_range(0.5, L - 0.5)
-		var scale := rng.randf_range(0.7, 1.5)
-		_mesh(assets["rock"], materials["rock_wet"], root,
-			Vector3(x, -2.0, z),
-			Vector3(rng.randf_range(-0.12, 0.12), rng.randf() * TAU, rng.randf_range(-0.18, 0.18)),
-			false, Vector3(scale, scale * 0.7, scale))
+# ---------------------------------------------------------------- pièces / bonus
 
 
-func _spawn_gap_lip(root: Node3D, at_d: float) -> void:
-	var pos := Vector3(0, Wave.ground_at(at_d) + 0.06, -at_d)
-	_mesh(assets["foam_cross"], materials["foam_cross"], root, pos, Vector3.ZERO, false)
-	_halo(root, pos + Vector3(-4.6, 0.35, 0), 2.2, Palette.FOAM, 0.28)
-	_halo(root, pos + Vector3(4.6, 0.35, 0), 2.2, Palette.FOAM, 0.28)
-
-
-func _maybe_obstacle(root: Node3D, d0: float) -> void:
-	if d0 < 45.0 or d0 < next_obstacle_d or d0 < last_gap_end + 8.0:
+## Lignes de pièces "trick" : rasante, arc de saut ou grand saut — de quoi
+## récompenser les airs sans jamais bloquer la trajectoire.
+func _maybe_coins(d0: float) -> void:
+	if d0 < 25.0:
 		return
-	var chance := clampf(0.3 + d0 / 2400.0, 0.3, 0.62)
-	if rng.randf() > chance:
-		return
-	var center := d0 + L * 0.5
-	# Plan 2D : un seul obstacle pleine largeur — la difficulté vient de la
-	# hauteur (saut / glissé / ne pas sauter), jamais de la profondeur.
 	var roll := rng.randf()
-	var type := "block"
-	if roll > 0.88:
-		type = "gate"
-	elif roll > 0.70:
-		type = "drone"
-	elif roll > 0.48:
-		type = "tube"
-	# Fairness : une méduse (piège à saut) juste après un obstacle à franchir
-	# rend le saut précédent suicidaire — on la transforme en bloc.
-	if type == "drone" and center - last_obstacle_d < 22.0:
-		type = "block"
-	_spawn_obstacle(type, 0, center)
-	last_obstacle_d = center
-	next_obstacle_d = center + rng.randf_range(14.0, 21.0) - minf(d0 * 0.003, 2.5)
+	if roll < 0.34:
+		# Ligne rasante : récompense le grind / la vitesse.
+		for i in 3:
+			_spawn_coin(0.0, 0.85 + rng.randf_range(-0.06, 0.06), d0 + 0.8 + i * 1.9)
+	elif roll < 0.62:
+		# Arc : sauté propre = pièces.
+		_spawn_coin_arc(d0 + 0.5, 7.5, 5, 1.15)
+	elif roll < 0.80:
+		# Grande arche haute : double saut / figures en l'air.
+		_spawn_coin_arc(d0 + 0.5, 11.0, 5, 1.9)
+	elif roll < 0.90:
+		# Slalom vertical : une pièce haute, une basse, une haute.
+		_spawn_coin(0.0, 2.3, d0 + 1.0)
+		_spawn_coin(0.0, 0.85, d0 + 3.4)
+		_spawn_coin(0.0, 2.3, d0 + 5.8)
 
 
-func _maybe_coin_row(d0: float) -> void:
-	if rng.randf() > 0.55:
-		return
-	var lane := rng.randi_range(0, 2)
-	_spawn_coin_row_in_lane(lane, d0)
+func _spawn_coin_arc(start_d: float, span: float, count: int, apex: float) -> void:
+	for i in count:
+		var t := float(i) / float(maxi(1, count - 1))
+		var d := start_d + t * span
+		var y := 0.95 + sin(t * PI) * apex
+		_spawn_coin(0.0, y, d)
 
 
-# ---------------------------------------------------------------- bonus
+func _spawn_coin(x: float, y: float, d: float) -> void:
+	x = 0.0  # plan 2D : les pièces sont toujours dans le plan de jeu
+	var node := Node3D.new()
+	var base := Wave.ground_at(d, time)
+	node.position = Vector3(x, base + y, -d * dir)
+	add_child(node)
+	var shell := _mesh(assets["shell"], materials["shell"], node, Vector3.ZERO,
+		Vector3(0.2, 0, 0.15), false, Vector3(1.15, 0.55, 1.0))
+	shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var rim := _mesh(assets["shell_rim"], materials["shell_core"], node, Vector3.ZERO,
+		Vector3(PI * 0.5, 0, 0), false, Vector3(1.05, 1.0, 1.05))
+	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	coins.append({
+		"node": node,
+		"d": d,
+		"x": x,
+		"rel_y": y,
+		"phase": rng.randf() * TAU,
+		"taken": false,
+	})
 
 
 func _maybe_pickup(d0: float) -> void:
 	if d0 < 65.0:
 		return
 	if d0 - last_pickup_d < 30.0:
-		return
-	if d0 - last_obstacle_d < 9.0 or d0 < last_gap_end + 10.0:
 		return
 	var chance := clampf(0.09 + d0 / 5000.0, 0.09, 0.17)
 	if rng.randf() > chance:
@@ -583,19 +477,17 @@ func _maybe_pickup(d0: float) -> void:
 		type = "magnet"
 	elif roll > 0.30:
 		type = "shield"
-	var lane := rng.randi_range(0, 2)
 	var d := d0 + L * 0.5 + rng.randf_range(-1.2, 1.2)
-	_spawn_pickup(type, LANES[lane], d)
+	_spawn_pickup(type, d)
 	last_pickup_d = d
 
 
-func _spawn_pickup(type: String, _x: float, d: float) -> void:
-	# Plan 2D : tout est centré, la profondeur n'existe plus.
+func _spawn_pickup(type: String, d: float) -> void:
 	var x := 0.0
 	var node := Node3D.new()
-	var base := Wave.ground_at(d)
+	var base := Wave.ground_at(d, time)
 	var rel_y := rng.randf_range(0.95, 1.65)
-	node.position = Vector3(x, base + rel_y, -d)
+	node.position = Vector3(x, base + rel_y, -d * dir)
 	add_child(node)
 	var material_key := "pickup_" + type
 	var halo_color := Palette.GOLD
@@ -627,7 +519,6 @@ func _spawn_pickup(type: String, _x: float, d: float) -> void:
 		"node": node,
 		"d": d,
 		"x": x,
-		"base_y": base + rel_y,
 		"rel_y": rel_y,
 		"type": type,
 		"phase": rng.randf() * TAU,
@@ -635,168 +526,14 @@ func _spawn_pickup(type: String, _x: float, d: float) -> void:
 	})
 
 
-func _spawn_coin_row_in_lane(_lane: int, d0: float) -> void:
-	for i in 2:
-		_spawn_coin(0.0, 1.02, d0 + 0.9 + i * 2.0)
-
-
-func _spawn_coin_arc(x: float, start_d: float, span: float, count: int, apex: float) -> void:
-	x = 0.0  # plan 2D : les pièces sont toujours dans le plan de jeu
-	for i in count:
-		var t := float(i) / float(maxi(1, count - 1))
-		var d := start_d + t * span
-		var y := 1.0 + sin(t * PI) * apex
-		_spawn_coin(x, y, d)
-
-
-func _spawn_coin(x: float, y: float, d: float) -> void:
-	x = 0.0  # plan 2D : les pièces sont toujours dans le plan de jeu
-	var node := Node3D.new()
-	var base := Wave.ground_at(d)
-	node.position = Vector3(x, base + y, -d)
-	add_child(node)
-	var shell := _mesh(assets["shell"], materials["shell"], node, Vector3.ZERO,
-		Vector3(0.2, 0, 0.15), false, Vector3(1.15, 0.55, 1.0))
-	shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var rim := _mesh(assets["shell_rim"], materials["shell_core"], node, Vector3.ZERO,
-		Vector3(PI * 0.5, 0, 0), false, Vector3(1.05, 1.0, 1.05))
-	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	coins.append({
-		"node": node,
-		"d": d,
-		"x": x,
-		"base_y": base + y,
-		"rel_y": y,
-		"phase": rng.randf() * TAU,
-		"taken": false,
-	})
-
-
-func _spawn_obstacle(type: String, _lane: int, d: float) -> void:
-	var node := Node3D.new()
-	# Plan 2D : l'obstacle est centré et couvre toute la largeur de la vague.
-	# Seule la hauteur décide : sauter, glisser, ou ne pas sauter.
-	var base := Wave.ground_at(d)
-	node.position = Vector3(0.0, base, -d)
-	add_child(node)
-	var data := {
-		"node": node,
-		"type": type,
-		"lane": 0,
-		"x": 0.0,
-		"d": d,
-		"passed": false,
-		"grazed": false,
-		"base_y": base,
-		"phase": rng.randf() * TAU,
-		"half_w": 6.9,
-		"half_z": 0.5,
-		"y_min": base + 0.0,
-		"y_max": base + 1.45,
-	}
-
-	match type:
-		"block":
-			# Dune de rochers sur toute la largeur : obstacle à sauter.
-			for i in 6:
-				var sx := -5.6 + float(i) * 2.24 + rng.randf_range(-0.35, 0.35)
-				var sy := rng.randf_range(0.8, 1.05)
-				_mesh(assets["rock"], materials["rock"], node,
-					Vector3(sx, sy * 0.62, rng.randf_range(-0.35, 0.35)),
-					Vector3(rng.randf_range(-0.1, 0.1), rng.randf() * TAU,
-							rng.randf_range(-0.15, 0.15)),
-					true, Vector3(sy, sy * 0.9, sy))
-			_mesh(assets["buoy_band"], materials["foam_static"], node,
-				Vector3(0, 0.05, 0), Vector3.ZERO, false, Vector3(12.0, 1.0, 2.6))
-			_halo(node, Vector3(0, 0.9, 0), 4.5, Palette.CYAN, 0.16)
-			data["half_z"] = 0.6
-			data["y_max"] = base + 1.55
-		"gate":
-			# Portique de bois sur toute la largeur : passage en glissé dessous.
-			for side in [-1.0, 1.0]:
-				_mesh(assets["gate_post"], materials["wood"], node,
-					Vector3(side * 5.6, 1.35, 0))
-				_mesh(assets["gate_laser"], materials["curtain_foam"], node,
-					Vector3(side * 5.6, 1.08, -0.08), Vector3.ZERO, false)
-			_mesh(assets["gate_beam"], materials["wood"], node, Vector3(0, 2.55, 0),
-				Vector3.ZERO, true, Vector3(4.9, 1.0, 1.0))
-			var screen := _mesh(assets["curtain"], materials["curtain"], node,
-				Vector3(0, 1.75, 0.02), Vector3.ZERO, false, Vector3(5.6, 1.0, 1.0))
-			screen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			_mesh(assets["gate_laser"], materials["curtain_foam"], node,
-				Vector3(0, 1.08, 0), Vector3.ZERO, false, Vector3(5.6, 1.0, 1.0))
-			_halo(node, Vector3(0, 1.6, 0), 5.5, Palette.CYAN, 0.25)
-			data["half_z"] = 0.4
-			data["y_min"] = base + 1.05
-			data["y_max"] = base + 2.5
-		"drone":
-			# Ligne de méduses en hauteur : piège à saut, passer au sol.
-			for sx in [-3.6, 0.0, 3.6]:
-				var bell := _mesh(assets["jelly"], materials["jelly"], node,
-					Vector3(sx, 2.15, 0), Vector3.ZERO, false, Vector3(1.0, 0.7, 1.0))
-				bell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				for i in 5:
-					var angle := TAU * float(i) / 5.0
-					var tentacle := _mesh(assets["jelly_tentacle"], materials["jelly_glow"], node,
-						Vector3(sx + cos(angle) * 0.2, 1.72, sin(angle) * 0.2),
-						Vector3(cos(angle) * 0.18, 0, sin(angle) * 0.18), false)
-					tentacle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			_halo(node, Vector3(0, 2.15, 0), 5.0, Palette.MINT, 0.25)
-			data["half_z"] = 0.5
-			data["y_min"] = base + 1.7
-			data["y_max"] = base + 2.7
-		"tube":
-			# Arche de tubes sur toute la largeur : passage en glissé dessous.
-			var tube_scale := clampf(1.0 + d * 0.018 / 13.0, 0.85, 1.35)
-			var tube_radius := 0.5 * tube_scale
-			var tube_length := 3.0 * tube_scale
-			for sx in [-3.6, 0.0, 3.6]:
-				var lean: float = clampf((rng.randf_range(-1.0, 1.0) * 0.4
-					+ rng.randf_range(-0.2, 0.2)) * tube_scale, 0.05, 0.7)
-				var tube_segments := 4
-				var points: Array[Vector3] = []
-				for i in range(tube_segments + 1):
-					var t := float(i) / float(tube_segments)
-					var mt := 1.0 - t
-					points.append(mt * mt * Vector3(sx, 0, -1.5)
-						+ 2.0 * mt * t * Vector3(sx + lean, 0, -1.5 - tube_length * 0.5)
-						+ t * t * Vector3(sx, 0, -1.5 - tube_length))
-				for i in range(tube_segments):
-					var p0: Vector3 = points[i]
-					var p1: Vector3 = points[i + 1]
-					var tube_mesh := CylinderMesh.new()
-					tube_mesh.top_radius = tube_radius
-					tube_mesh.bottom_radius = tube_radius
-					tube_mesh.height = (p1 - p0).length()
-					tube_mesh.radial_segments = 12
-					tube_mesh.rings = 6
-					var tube_instance := _mesh(tube_mesh, materials["curtain_foam"], node,
-						(p0 + p1) / 2.0, Vector3.ZERO, false, Vector3.ONE)
-					var tube_dir: Vector3 = (p1 - p0).normalized()
-					var tube_center: Vector3 = (p0 + p1) / 2.0
-					tube_instance.look_at(tube_center - tube_dir * 10.0, Vector3.UP)
-				var arc_mid := 0.25 * Vector3(sx, 0, -1.5) \
-					+ 0.5 * Vector3(sx + lean, 0, -1.5 - tube_length * 0.5) \
-					+ 0.25 * Vector3(sx, 0, -1.5 - tube_length)
-				_halo(node, arc_mid + Vector3(0, 0.85 * tube_scale, 0),
-					1.7 * tube_scale, Palette.CYAN, 0.3)
-			data["half_z"] = 2.1 * tube_scale
-			# Marge sous la glissade (hitbox 0.6) : 0.65 était trop juste sur
-			# les pentes, le surfeur raclait le tube en passant dessous.
-			data["y_min"] = base + 0.82 * tube_scale
-			data["y_max"] = base + 2.2 * tube_scale
-
-	obstacles.append(data)
-
-
 # ---------------------------------------------------------------- décor
 
 
 func _maybe_decor(root: Node3D, index: int, d0: float) -> void:
+	# Îlots au large (toujours du même côté, perpendiculaire au run).
 	if index % 9 == 3:
-		# Les îlots restent au large : jamais dans la lèvre, à droite.
 		var islet := Node3D.new()
-		var at := Vector3(-rng.randf_range(9.0, 15.0), -2.4, -d0 - 2.0)
+		var at := Vector3(-rng.randf_range(9.0, 15.0), -2.4, -(d0 + 2.0) * dir)
 		islet.position = at
 		add_child(islet)
 		_mesh(assets["islet"], materials["island"], islet,
@@ -813,9 +550,11 @@ func _maybe_decor(root: Node3D, index: int, d0: float) -> void:
 			"spin": rng.randf_range(-0.05, 0.05),
 		})
 
+	# Boussoles au large.
 	if index % 7 == 2:
 		var buoy := Node3D.new()
-		var at := Vector3(-6.0, Wave.ground_at(d0 + 2.0) + 0.3, -d0 - rng.randf_range(1.0, 4.0))
+		var at := Vector3(-6.0, Wave.ground_at(d0 + 2.0, time) + 0.3,
+			-(d0 + rng.randf_range(1.0, 4.0)) * dir)
 		buoy.position = at
 		add_child(buoy)
 		_mesh(assets["buoy"], materials["buoy"], buoy, Vector3.ZERO, Vector3.ZERO, false)
@@ -828,6 +567,30 @@ func _maybe_decor(root: Node3D, index: int, d0: float) -> void:
 			"speed": rng.randf_range(0.7, 1.2),
 			"amp": rng.randf_range(0.08, 0.16),
 			"spin": rng.randf_range(-0.1, 0.1),
+		})
+
+	# Méduse décorative dérivant sur la houle (aucune collision).
+	if index % 11 == 5 and rng.randf() < 0.6:
+		var jelly := Node3D.new()
+		var jd := d0 + rng.randf_range(0.5, L - 0.5)
+		var jy := Wave.ground_at(jd, time) + rng.randf_range(1.8, 2.9)
+		var at := Vector3(rng.randf_range(-4.5, 4.5), jy, -jd * dir)
+		jelly.position = at
+		add_child(jelly)
+		var bell := _mesh(assets["jelly"], materials["jelly"], jelly, Vector3.ZERO,
+			Vector3.ZERO, false, Vector3(0.8, 0.6, 0.8))
+		bell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for i in 4:
+			var tentacle := _mesh(assets["jelly_tentacle"], materials["jelly_glow"], jelly,
+				Vector3(0, -0.45, 0), Vector3.ZERO, false, Vector3(0.8, 0.8, 0.8))
+			tentacle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		decor_anim.append({
+			"node": jelly,
+			"base_y": at.y,
+			"phase": rng.randf() * TAU,
+			"speed": rng.randf_range(0.9, 1.4),
+			"amp": rng.randf_range(0.15, 0.3),
+			"spin": rng.randf_range(-0.25, 0.25),
 		})
 
 
@@ -884,13 +647,6 @@ func _prune(distance: float) -> void:
 			if is_instance_valid(root):
 				root.queue_free()
 			module_roots.remove_at(i)
-	for i in range(obstacles.size() - 1, -1, -1):
-		var obstacle: Dictionary = obstacles[i]
-		if float(obstacle["d"]) < distance - PRUNE_BEHIND:
-			var node: Node3D = obstacle["node"]
-			if is_instance_valid(node):
-				node.queue_free()
-			obstacles.remove_at(i)
 	for i in range(coins.size() - 1, -1, -1):
 		var coin: Dictionary = coins[i]
 		if bool(coin["taken"]) or float(coin["d"]) < distance - 12.0:
@@ -916,12 +672,12 @@ func _prune(distance: float) -> void:
 # ---------------------------------------------------------------- helpers de test
 
 
-func debug_spawn_obstacle(type: String, lane: int, d: float) -> void:
-	_spawn_obstacle(type, lane, d)
-
-
 func debug_spawn_coin(x: float, y: float, d: float) -> void:
 	_spawn_coin(x, y, d)
+
+
+func debug_spawn_pickup(type: String, d: float) -> void:
+	_spawn_pickup(type, d)
 
 
 func debug_force_gap(from_d: float, to_d: float) -> void:
