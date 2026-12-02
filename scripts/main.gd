@@ -15,15 +15,12 @@ const Wave = preload("res://scripts/wave.gd")
 
 enum State { TITLE, PLAYING, PAUSED, DEAD }
 
-# Caméra de profil type Jetpack Joyride : sur le côté +x de la vague, le
-# surfeur avance vers la droite de l'écran (direction -z), la houle roule
-# dessous et la lèvre déroule en arrière-plan. runner.x = profondeur (axe x),
-# utilisée pour les lignes de pièces et les esquives latérales d'obstacles.
-const CAM_X := 15.5
-const CAM_BACK := 4.0
-const CAM_UP := 3.1
-const LOOK_AHEAD := 8.0
-const BASE_FOV := 58.0
+# Caméra orthographique de profil : vrai plan 2D (axes écran = y vertical,
+# z horizontal). Le surfeur avance vers la droite (-z), la houle roule dessous
+# et la lèvre déroule en rideau de fond. Plus de profondeur jouable : les
+# obstacles font toute la largeur, seuls saut et glissé comptent.
+const CAM_X := 12.0
+const CAM_SIZE := 9.5
 
 const BASE_SPEED := 14.0
 const MAX_SPEED := 34.0
@@ -37,7 +34,7 @@ const BOOST_DURATION := 5.0
 const MAGNET_DURATION := 8.0
 const SECTOR_LENGTH := 420.0
 const MILESTONE_EVERY := 250.0
-const START_HINT := "TAP = SAUT · GLISSE = DODGE"
+const START_HINT := "TAP = SAUT · BAS = GLISSE · ↔ EN L'AIR = FIGURE"
 const FLOW_DECAY := 5.0
 const FLOW_PUMP := 4.0
 const TAP_MAX := 36.0
@@ -170,22 +167,15 @@ func _build_camera() -> void:
 
 	camera = Camera3D.new()
 	camera.name = "Camera"
-	camera.fov = BASE_FOV
-	camera.near = 0.08
-	camera.far = 420.0
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = CAM_SIZE
+	camera.near = 0.1
+	camera.far = 500.0
 	camera_rig.add_child(camera)
 	camera.current = true
 
-	camera_rig.position = Vector3(
-		CAM_X,
-		runner.position.y + CAM_UP,
-		runner.position.z + CAM_BACK)
-	camera_rig.look_at(
-		Vector3(
-			runner.position.x * 0.3,
-			runner.position.y + 0.7,
-			runner.position.z - LOOK_AHEAD),
-		Vector3.UP)
+	camera_rig.position = Vector3(CAM_X, runner.position.y + 1.0, runner.position.z)
+	camera_rig.look_at(Vector3(-100.0, runner.position.y + 0.9, runner.position.z), Vector3.UP)
 
 
 # ---------------------------------------------------------------- boucle
@@ -303,43 +293,27 @@ func _process_playing(delta: float) -> void:
 
 
 func _update_camera(delta: float) -> void:
-	var focus: Vector3 = runner.position
+	# Plan 2D : la caméra suit le SOL (pas le saut), sinon les bonds
+	# disparaîtraient du cadre. axe écran horizontal = z, vertical = y.
+	var focus_z: float = runner.position.z
+	var ground_y := Wave.ground_at(-focus_z)
 	var speed_fx := _speed_intensity()
-	var cam_pos := Vector3(
-		CAM_X + speed_fx * 1.4,
-		focus.y + CAM_UP + speed_fx * 0.3,
-		focus.z + CAM_BACK + speed_fx * 0.5,
-	)
-	var look := Vector3(
-		focus.x * 0.3,
-		focus.y + 0.7,
-		focus.z - LOOK_AHEAD,
-	)
+	var cam_pos := Vector3(CAM_X, ground_y + 1.05 + speed_fx * 0.25, focus_z)
+	var look := Vector3(-100.0, ground_y + 0.55, focus_z)
 	if state == State.TITLE:
-		# Présentation : léger travelling latéral, surfeur et houle en reflet.
-		cam_pos = Vector3(
-			CAM_X + 1.6 + sin(elapsed * 0.22) * 0.9,
-			focus.y + 3.8 + sin(elapsed * 0.37) * 0.3,
-			focus.z + 7.6 + cos(elapsed * 0.18) * 0.7,
-		)
-		look = Vector3(focus.x * 0.3, focus.y + 1.3, focus.z - 9.0)
+		cam_pos = Vector3(CAM_X, ground_y + 1.5, focus_z + 0.4)
+		look = Vector3(-100.0, ground_y + 1.1, focus_z + 0.4)
 	elif state == State.PLAYING:
-		cam_pos.y += sin(elapsed * 1.15) * 0.04 + speed_fx * 0.05
+		cam_pos.y += sin(elapsed * 1.15) * 0.04
 
 	camera_rig.position = camera_rig.position.lerp(cam_pos, minf(1.0, delta * 6.0))
 	camera_rig.look_at(look, Vector3.UP)
 
-	var target_fov := BASE_FOV
-	if state == State.PLAYING:
-		target_fov += speed_fx * 8.0 + absf(runner.carve) * 2.0
-		if rush_time > 0.0:
-			target_fov += 4.0
-	camera.fov = lerpf(camera.fov, target_fov, minf(1.0, delta * 2.5))
-
-	var roll := clampf(-runner.carve * 0.05, -0.06, 0.06)
-	if state == State.PLAYING:
-		roll += clampf(rush_time / maxf(RUSH_DURATION, 0.001), 0.0, 1.0) * 0.018
-	camera.rotation.z = lerpf(camera.rotation.z, roll, minf(1.0, delta * 3.5))
+	# Zoom doux avec la vitesse : on ouvre le cadre quand ça file.
+	var target_size := CAM_SIZE + speed_fx * 1.8
+	if rush_time > 0.0:
+		target_size += 0.7
+	camera.size = lerpf(camera.size, target_size, minf(1.0, delta * 2.5))
 
 	var s := shake * shake
 	camera.h_offset = sin(elapsed * 57.0) * s * 0.32
@@ -546,8 +520,6 @@ func _check_coins(step: float) -> void:
 		var d := float(coin["d"])
 		if absf(d - distance) > reach:
 			continue
-		if absf(float(coin["x"]) - runner.x) > (1.35 if magnet else 0.82):
-			continue
 		var coin_y := Wave.ground_at(d) + float(coin["rel_y"])
 		if coin_y < runner_bottom - 0.25 or coin_y > runner_top + 0.35:
 			continue
@@ -658,8 +630,7 @@ func _check_near_miss() -> void:
 		obstacle["passed"] = true
 		if not runner.alive:
 			continue
-		if absf(runner.x - float(obstacle["x"])) >= 1.25:
-			continue
+		# Plan 2D : dépasser un obstacle sans heurter = near miss.
 		bonus_score += NEAR_MISS_SCORE
 		if rush_time <= 0.0:
 			rush_charge = minf(100.0, rush_charge + 3.0)

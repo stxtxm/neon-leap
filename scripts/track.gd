@@ -368,8 +368,6 @@ func check_pickup(hitbox: Dictionary, distance: float, reach: float = 1.0) -> Di
 		var d := float(pickup["d"])
 		if absf(d - float(distance)) > reach:
 			continue
-		if absf(float(hitbox["x"]) - float(pickup["x"])) > 1.6:
-			continue
 		var py := float(pickup["base_y"])
 		if py < bottom - 0.55 or py > top + 0.6:
 			continue
@@ -536,53 +534,23 @@ func _maybe_obstacle(root: Node3D, d0: float) -> void:
 	if rng.randf() > chance:
 		return
 	var center := d0 + L * 0.5
+	# Plan 2D : un seul obstacle pleine largeur — la difficulté vient de la
+	# hauteur (saut / glissé / ne pas sauter), jamais de la profondeur.
 	var roll := rng.randf()
-	var extra_spacing := 0.0
-	if d0 > 250.0 and roll > 0.88:
-		var free_lane := rng.randi_range(0, 2)
-		var lanes: Array[int] = []
-		for lane in 3:
-			if lane != free_lane:
-				lanes.append(lane)
-		var pair_type := "block" if rng.randf() < 0.62 else "gate"
-		for lane in lanes:
-			_spawn_obstacle(pair_type, lane, center + rng.randf_range(-0.7, 0.7))
-		_spawn_coin_row_in_lane(free_lane, d0)
-	elif roll > 0.8:
-		_make_pillar_sequence(root, d0, center)
-		extra_spacing = L * 1.7
-	elif roll > 0.56:
-		var lane := rng.randi_range(0, 2)
-		_spawn_obstacle("pillar", lane, center)
-		_spawn_coin_row_in_lane((lane + 1) % 3, d0)
-	elif roll > 0.32:
-		var lane := rng.randi_range(0, 2)
-		_spawn_obstacle("gate", lane, center)
-		for i in 3:
-			_spawn_coin(LANES[lane], 0.85, center - 1.2 + i * 1.2)
-	elif roll > 0.16:
-		var lane := rng.randi_range(0, 2)
-		_spawn_obstacle("drone", lane, center)
-		_spawn_coin_arc(LANES[lane], center - 4.6, 9.2, 5, 0.9)
-	else:
-		var lane := rng.randi_range(0, 2)
-		if rng.randf() < 0.6:
-			_spawn_obstacle("tube", lane, center)
-			last_obstacle_d = center + 7.0
-			next_obstacle_d = center + 18.0
-			return
-		_spawn_obstacle("block", lane, center)
-		_spawn_coin_arc(LANES[lane], center - 4.6, 9.2, 5, 1.0)
-	last_obstacle_d = center + extra_spacing
-	next_obstacle_d = center + extra_spacing + rng.randf_range(11.0, 18.0) - minf(d0 * 0.004, 3.0)
-
-
-func _make_pillar_sequence(_root: Node3D, d0: float, center: float) -> void:
-	var lane := rng.randi_range(0, 2)
-	_spawn_obstacle("pillar", lane, center)
-	var next_lane := (lane + 1 + rng.randi_range(0, 1)) % 3
-	_spawn_obstacle("block", next_lane, center + L * 1.7)
-	_spawn_coin_row_in_lane((next_lane + 1) % 3, d0)
+	var type := "block"
+	if roll > 0.88:
+		type = "gate"
+	elif roll > 0.70:
+		type = "drone"
+	elif roll > 0.48:
+		type = "tube"
+	# Fairness : une méduse (piège à saut) juste après un obstacle à franchir
+	# rend le saut précédent suicidaire — on la transforme en bloc.
+	if type == "drone" and center - last_obstacle_d < 22.0:
+		type = "block"
+	_spawn_obstacle(type, 0, center)
+	last_obstacle_d = center
+	next_obstacle_d = center + rng.randf_range(14.0, 21.0) - minf(d0 * 0.003, 2.5)
 
 
 func _maybe_coin_row(d0: float) -> void:
@@ -621,7 +589,9 @@ func _maybe_pickup(d0: float) -> void:
 	last_pickup_d = d
 
 
-func _spawn_pickup(type: String, x: float, d: float) -> void:
+func _spawn_pickup(type: String, _x: float, d: float) -> void:
+	# Plan 2D : tout est centré, la profondeur n'existe plus.
+	var x := 0.0
 	var node := Node3D.new()
 	var base := Wave.ground_at(d)
 	var rel_y := rng.randf_range(0.95, 1.65)
@@ -665,12 +635,13 @@ func _spawn_pickup(type: String, x: float, d: float) -> void:
 	})
 
 
-func _spawn_coin_row_in_lane(lane: int, d0: float) -> void:
+func _spawn_coin_row_in_lane(_lane: int, d0: float) -> void:
 	for i in 2:
-		_spawn_coin(LANES[lane], 1.02, d0 + 0.9 + i * 2.0)
+		_spawn_coin(0.0, 1.02, d0 + 0.9 + i * 2.0)
 
 
 func _spawn_coin_arc(x: float, start_d: float, span: float, count: int, apex: float) -> void:
+	x = 0.0  # plan 2D : les pièces sont toujours dans le plan de jeu
 	for i in count:
 		var t := float(i) / float(maxi(1, count - 1))
 		var d := start_d + t * span
@@ -679,6 +650,7 @@ func _spawn_coin_arc(x: float, start_d: float, span: float, count: int, apex: fl
 
 
 func _spawn_coin(x: float, y: float, d: float) -> void:
+	x = 0.0  # plan 2D : les pièces sont toujours dans le plan de jeu
 	var node := Node3D.new()
 	var base := Wave.ground_at(d)
 	node.position = Vector3(x, base + y, -d)
@@ -700,25 +672,24 @@ func _spawn_coin(x: float, y: float, d: float) -> void:
 	})
 
 
-func _spawn_obstacle(type: String, lane: int, d: float) -> void:
+func _spawn_obstacle(type: String, _lane: int, d: float) -> void:
 	var node := Node3D.new()
-	var lane_x: float = LANES[lane]
-	# Le sol est la houle : l'obstacle repose sur la hauteur réelle à sa
-	# distance, et ses bornes de collision sont absolues (monde).
+	# Plan 2D : l'obstacle est centré et couvre toute la largeur de la vague.
+	# Seule la hauteur décide : sauter, glisser, ou ne pas sauter.
 	var base := Wave.ground_at(d)
-	node.position = Vector3(lane_x, base, -d)
+	node.position = Vector3(0.0, base, -d)
 	add_child(node)
 	var data := {
 		"node": node,
 		"type": type,
-		"lane": lane,
-		"x": lane_x,
+		"lane": 0,
+		"x": 0.0,
 		"d": d,
 		"passed": false,
 		"grazed": false,
 		"base_y": base,
 		"phase": rng.randf() * TAU,
-		"half_w": 0.6,
+		"half_w": 6.9,
 		"half_z": 0.5,
 		"y_min": base + 0.0,
 		"y_max": base + 1.45,
@@ -726,100 +697,93 @@ func _spawn_obstacle(type: String, lane: int, d: float) -> void:
 
 	match type:
 		"block":
-			_mesh(assets["rock"], materials["rock"], node,
-				Vector3(0, 0.82, 0),
-				Vector3(0, rng.randf() * TAU, 0.06),
-				true, Vector3(1.0, 1.0, 0.9))
-			_mesh(assets["rock_small"], materials["rock"], node,
-				Vector3(0.38, 0.36, 0.18),
-				Vector3(0.12, rng.randf() * TAU, -0.4),
-				true, Vector3(0.6, 0.7, 0.6))
-			_mesh(assets["rock_small"], materials["rock_wet"], node,
-				Vector3(-0.3, 0.26, -0.18),
-				Vector3(-0.1, rng.randf() * TAU, 0.35),
-				true, Vector3(0.5, 0.6, 0.5))
+			# Dune de rochers sur toute la largeur : obstacle à sauter.
+			for i in 6:
+				var sx := -5.6 + float(i) * 2.24 + rng.randf_range(-0.35, 0.35)
+				var sy := rng.randf_range(0.8, 1.05)
+				_mesh(assets["rock"], materials["rock"], node,
+					Vector3(sx, sy * 0.62, rng.randf_range(-0.35, 0.35)),
+					Vector3(rng.randf_range(-0.1, 0.1), rng.randf() * TAU,
+							rng.randf_range(-0.15, 0.15)),
+					true, Vector3(sy, sy * 0.9, sy))
 			_mesh(assets["buoy_band"], materials["foam_static"], node,
-				Vector3(0, 0.06, 0), Vector3.ZERO, false, Vector3(2.3, 1.0, 2.3))
-			_halo(node, Vector3(0, 0.75, 0), 2.6, Palette.CYAN, 0.22)
-			data["half_w"] = 0.64
-			data["half_z"] = 0.52
-			data["y_max"] = base + 1.45
+				Vector3(0, 0.05, 0), Vector3.ZERO, false, Vector3(12.0, 1.0, 2.6))
+			_halo(node, Vector3(0, 0.9, 0), 4.5, Palette.CYAN, 0.16)
+			data["half_z"] = 0.6
+			data["y_max"] = base + 1.55
 		"gate":
+			# Portique de bois sur toute la largeur : passage en glissé dessous.
 			for side in [-1.0, 1.0]:
 				_mesh(assets["gate_post"], materials["wood"], node,
-					Vector3(side * 1.08, 1.35, 0))
+					Vector3(side * 5.6, 1.35, 0))
 				_mesh(assets["gate_laser"], materials["curtain_foam"], node,
-					Vector3(side * 1.08, 1.08, -0.08), Vector3.ZERO, false)
-			_mesh(assets["gate_beam"], materials["wood"], node, Vector3(0, 2.55, 0))
+					Vector3(side * 5.6, 1.08, -0.08), Vector3.ZERO, false)
+			_mesh(assets["gate_beam"], materials["wood"], node, Vector3(0, 2.55, 0),
+				Vector3.ZERO, true, Vector3(4.9, 1.0, 1.0))
 			var screen := _mesh(assets["curtain"], materials["curtain"], node,
-				Vector3(0, 1.75, 0.02), Vector3.ZERO, false)
+				Vector3(0, 1.75, 0.02), Vector3.ZERO, false, Vector3(5.6, 1.0, 1.0))
 			screen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_mesh(assets["gate_laser"], materials["curtain_foam"], node,
-				Vector3(0, 1.08, 0), Vector3.ZERO, false)
-			_halo(node, Vector3(0, 1.6, 0), 2.8, Palette.CYAN, 0.3)
-			data["half_w"] = 1.02
-			data["half_z"] = 0.36
+				Vector3(0, 1.08, 0), Vector3.ZERO, false, Vector3(5.6, 1.0, 1.0))
+			_halo(node, Vector3(0, 1.6, 0), 5.5, Palette.CYAN, 0.25)
+			data["half_z"] = 0.4
 			data["y_min"] = base + 1.05
 			data["y_max"] = base + 2.5
-		"pillar":
-			_mesh(assets["piling"], materials["wood"], node, Vector3(0, 2.3, 0))
-			for height in [0.8, 1.8, 3.2]:
-				_mesh(assets["piling_band"], materials["rope"], node,
-					Vector3(0, height, 0), Vector3.ZERO, false)
-			_mesh(assets["buoy_band"], materials["buoy"], node,
-				Vector3(0, 1.1, 0), Vector3.ZERO, false, Vector3(1.5, 1.0, 1.5))
-			var lamp := _mesh(assets["buoy"], materials["shell_core"], node,
-				Vector3(0, 4.45, 0), Vector3.ZERO, false, Vector3(0.55, 0.55, 0.55))
-			lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			_halo(node, Vector3(0, 4.4, 0), 2.0, Palette.GOLD, 0.35)
-			data["half_w"] = 0.52
-			data["half_z"] = 0.46
-			data["y_max"] = base + 4.4
 		"drone":
-			# Méduse haute : piège à saut. Rester au sol (ou glisser) passe dessous.
-			var bell := _mesh(assets["jelly"], materials["jelly"], node,
-				Vector3(0, 2.15, 0), Vector3.ZERO, false, Vector3(1.0, 0.7, 1.0))
-			bell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			for i in 6:
-				var angle := TAU * float(i) / 6.0
-				var tentacle := _mesh(assets["jelly_tentacle"], materials["jelly_glow"], node,
-					Vector3(cos(angle) * 0.2, 1.72, sin(angle) * 0.2),
-					Vector3(cos(angle) * 0.18, 0, sin(angle) * 0.18), false)
-				tentacle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			_halo(node, Vector3(0, 2.15, 0), 2.2, Palette.MINT, 0.32)
-			data["half_w"] = 0.58
-			data["half_z"] = 0.46
+			# Ligne de méduses en hauteur : piège à saut, passer au sol.
+			for sx in [-3.6, 0.0, 3.6]:
+				var bell := _mesh(assets["jelly"], materials["jelly"], node,
+					Vector3(sx, 2.15, 0), Vector3.ZERO, false, Vector3(1.0, 0.7, 1.0))
+				bell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				for i in 5:
+					var angle := TAU * float(i) / 5.0
+					var tentacle := _mesh(assets["jelly_tentacle"], materials["jelly_glow"], node,
+						Vector3(sx + cos(angle) * 0.2, 1.72, sin(angle) * 0.2),
+						Vector3(cos(angle) * 0.18, 0, sin(angle) * 0.18), false)
+					tentacle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_halo(node, Vector3(0, 2.15, 0), 5.0, Palette.MINT, 0.25)
+			data["half_z"] = 0.5
 			data["y_min"] = base + 1.7
 			data["y_max"] = base + 2.7
 		"tube":
+			# Arche de tubes sur toute la largeur : passage en glissé dessous.
 			var tube_scale := clampf(1.0 + d * 0.018 / 13.0, 0.85, 1.35)
-			var tube_radius := 0.45 * tube_scale
+			var tube_radius := 0.5 * tube_scale
 			var tube_length := 3.0 * tube_scale
-			var lean: float = clampf((rng.randf_range(-1.0, 1.0) * 0.55 + rng.randf_range(-0.25, 0.25)) * tube_scale, 0.05, 0.85)
-			var tube_segments := 4
-			var points: Array[Vector3] = []
-			for i in range(tube_segments + 1):
-				var t := float(i) / float(tube_segments)
-				var mt := 1.0 - t
-				points.append(mt * mt * Vector3(0, 0, -1.5) + 2.0 * mt * t * Vector3(lean, 0, -1.5 - tube_length * 0.5) + t * t * Vector3(0, 0, -1.5 - tube_length))
-			for i in range(tube_segments):
-				var p0: Vector3 = points[i]
-				var p1: Vector3 = points[i + 1]
-				var tube_mesh := CylinderMesh.new()
-				tube_mesh.top_radius = tube_radius
-				tube_mesh.bottom_radius = tube_radius
-				tube_mesh.height = (p1 - p0).length()
-				tube_mesh.radial_segments = 12
-				tube_mesh.rings = 6
-				var tube_instance := _mesh(tube_mesh, materials["curtain_foam"], node, (p0 + p1) / 2.0, Vector3.ZERO, false, Vector3.ONE)
-				var tube_dir: Vector3 = (p1 - p0).normalized()
-				var tube_center: Vector3 = (p0 + p1) / 2.0
-				tube_instance.look_at(tube_center - tube_dir * 10.0, Vector3.UP)
-			var arc_mid := 0.25 * Vector3(0, 0, -1.5) + 0.5 * Vector3(lean, 0, -1.5 - tube_length * 0.5) + 0.25 * Vector3(0, 0, -1.5 - tube_length)
-			_halo(node, arc_mid + Vector3(0, 0.85 * tube_scale, 0), 1.7 * tube_scale, Palette.CYAN, 0.35)
-			data["half_w"] = 1.0 * tube_scale
+			for sx in [-3.6, 0.0, 3.6]:
+				var lean: float = clampf((rng.randf_range(-1.0, 1.0) * 0.4
+					+ rng.randf_range(-0.2, 0.2)) * tube_scale, 0.05, 0.7)
+				var tube_segments := 4
+				var points: Array[Vector3] = []
+				for i in range(tube_segments + 1):
+					var t := float(i) / float(tube_segments)
+					var mt := 1.0 - t
+					points.append(mt * mt * Vector3(sx, 0, -1.5)
+						+ 2.0 * mt * t * Vector3(sx + lean, 0, -1.5 - tube_length * 0.5)
+						+ t * t * Vector3(sx, 0, -1.5 - tube_length))
+				for i in range(tube_segments):
+					var p0: Vector3 = points[i]
+					var p1: Vector3 = points[i + 1]
+					var tube_mesh := CylinderMesh.new()
+					tube_mesh.top_radius = tube_radius
+					tube_mesh.bottom_radius = tube_radius
+					tube_mesh.height = (p1 - p0).length()
+					tube_mesh.radial_segments = 12
+					tube_mesh.rings = 6
+					var tube_instance := _mesh(tube_mesh, materials["curtain_foam"], node,
+						(p0 + p1) / 2.0, Vector3.ZERO, false, Vector3.ONE)
+					var tube_dir: Vector3 = (p1 - p0).normalized()
+					var tube_center: Vector3 = (p0 + p1) / 2.0
+					tube_instance.look_at(tube_center - tube_dir * 10.0, Vector3.UP)
+				var arc_mid := 0.25 * Vector3(sx, 0, -1.5) \
+					+ 0.5 * Vector3(sx + lean, 0, -1.5 - tube_length * 0.5) \
+					+ 0.25 * Vector3(sx, 0, -1.5 - tube_length)
+				_halo(node, arc_mid + Vector3(0, 0.85 * tube_scale, 0),
+					1.7 * tube_scale, Palette.CYAN, 0.3)
 			data["half_z"] = 2.1 * tube_scale
-			data["y_min"] = base + 0.65 * tube_scale
+			# Marge sous la glissade (hitbox 0.6) : 0.65 était trop juste sur
+			# les pentes, le surfeur raclait le tube en passant dessous.
+			data["y_min"] = base + 0.82 * tube_scale
 			data["y_max"] = base + 2.2 * tube_scale
 
 	obstacles.append(data)

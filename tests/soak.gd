@@ -29,6 +29,8 @@ func _run() -> void:
 	var last_state: int = main.state
 	var max_dist := 0.0
 	var grounded_err := 0.0
+	var last_kind := ["?"]
+	main.runner.died.connect(func(k: String) -> void: last_kind[0] = k)
 
 	for i in frames:
 		_bot(main)
@@ -40,6 +42,12 @@ func _run() -> void:
 		if main.state != last_state:
 			if main.state == 3:  # DEAD
 				deaths += 1
+				print("  mort #%d à %.0f m (kind=%s)" % [deaths, main.distance, last_kind[0]])
+				for o in main.track.obstacles:
+					var dd: float = float(o["d"]) - main.distance
+					if absf(dd) < 14.0:
+						print("    obstacle %s d=%+.1f y=[%.2f..%.2f]" % [
+							o["type"], dd, o["y_min"], o["y_max"]])
 				main.start_game()
 			last_state = int(main.state)
 		max_dist = maxf(max_dist, main.distance)
@@ -90,15 +98,11 @@ func _bot(main: Node) -> void:
 				runner.request_slide()
 		"drone":
 			# Piège à saut : rester collé au sol, ne rien faire.
-			main.touch_steer = 0.0
-		"pillar":
-			# Trop haut pour sauter : se décaler en profondeur.
-			var ox: float = float(best["x"])
-			main.touch_active = true
-			main.touch_steer = (-1.0 if ox >= 0.0 else 1.0)
+			pass
 		_:
-			# Sautable : déclencher quand l'obstacle est à portée de saut.
-			if h_top <= 1.65 and runner.grounded and bd < main.speed * 0.42 + 2.0:
+			# Sautable : déclencher pour passer l'obstacle près de l'apogée
+			# (~0.33 s après le saut).
+			if h_top <= 1.65 and runner.grounded and bd < main.speed * 0.33 + 0.5:
 				runner.request_jump()
 
 
