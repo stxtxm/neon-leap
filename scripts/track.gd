@@ -12,7 +12,10 @@ const FOAM_SHADER = preload("res://shaders/foam.gdshader")
 const L := 5.0
 const W := 13.0
 const HALF_W := 6.5
-const LANES := [-2.35, 0.0, 2.35]
+## Couloirs de PROFONDEUR (axe x) : la caméra est de profil, seule la hauteur
+## compte pour sauter/glisser — x sert à se décaler vers l'avant ou l'arrière
+## de la vague pour esquiver les obstacles qui ne couvrent pas toute la largeur.
+const LANES := [-2.6, 0.0, 2.6]
 const HORIZON := 140.0
 const PRUNE_BEHIND := 40.0
 
@@ -120,8 +123,8 @@ func _build_materials() -> void:
 	water.set_shader_parameter("foam_color", Palette.FOAM)
 	water.set_shader_parameter("sun_color", Color("#ffe9c4"))
 	water.set_shader_parameter("accent_color", accent)
-	water.set_shader_parameter("height_low", -2.4)
-	water.set_shader_parameter("height_high", 1.4)
+	water.set_shader_parameter("height_low", -2.6)
+	water.set_shader_parameter("height_high", 1.7)
 	water.set_shader_parameter("flow_speed", 0.85)
 	water.set_shader_parameter("foam_amount", 0.07)
 	water.set_shader_parameter("crest_from", 0.55)
@@ -176,10 +179,6 @@ func _build_materials() -> void:
 
 func _build_assets() -> void:
 	assets["surface"] = _build_surface_mesh()
-
-	var foam_line := PlaneMesh.new()
-	foam_line.size = Vector2(0.14, L)
-	assets["foam_line"] = foam_line
 
 	var foam_edge := PlaneMesh.new()
 	foam_edge.size = Vector2(0.55, L)
@@ -341,7 +340,10 @@ func has_floor(distance: float) -> bool:
 
 
 func check_hit(hitbox: Dictionary, distance: float) -> Dictionary:
-	var top: float = float(hitbox["y"]) + float(hitbox["top"])
+	# Le hitbox est relatif au sol ; les obstacles stockent des bornes absolues.
+	var ground := Wave.ground_at(distance)
+	var bottom: float = ground + float(hitbox["y"])
+	var top: float = bottom + float(hitbox["top"])
 	for obstacle in obstacles:
 		if float(distance) < float(obstacle["d"]) - float(obstacle["half_z"]) - 0.4:
 			continue
@@ -349,24 +351,27 @@ func check_hit(hitbox: Dictionary, distance: float) -> Dictionary:
 			continue
 		if absf(float(hitbox["x"]) - float(obstacle["x"])) > float(obstacle["half_w"]) + float(hitbox["half_w"]):
 			continue
-		if top <= float(obstacle["y_min"]) or float(hitbox["y"]) >= float(obstacle["y_max"]):
+		if top <= float(obstacle["y_min"]) or bottom >= float(obstacle["y_max"]):
 			continue
 		return obstacle
 	return {}
 
 
 func check_pickup(hitbox: Dictionary, distance: float, reach: float = 1.0) -> Dictionary:
-	var top: float = float(hitbox["y"]) + float(hitbox["top"])
+	# Même conversion que check_hit : tout est comparé en hauteur absolue.
+	var ground := Wave.ground_at(distance)
+	var bottom: float = ground + float(hitbox["y"])
+	var top: float = bottom + float(hitbox["top"])
 	for pickup in pickups:
 		if bool(pickup["taken"]):
 			continue
 		var d := float(pickup["d"])
 		if absf(d - float(distance)) > reach:
 			continue
-		if absf(float(hitbox["x"]) - float(pickup["x"])) > 1.05:
+		if absf(float(hitbox["x"]) - float(pickup["x"])) > 1.6:
 			continue
-		var py := float(pickup["rel_y"])
-		if py < float(hitbox["y"]) - 0.55 or py > top + 0.6:
+		var py := float(pickup["base_y"])
+		if py < bottom - 0.55 or py > top + 0.6:
 			continue
 		return pickup
 	return {}
@@ -435,26 +440,25 @@ func _can_open_gap(d0: float) -> bool:
 func _build_water(root: Node3D, d0: float) -> void:
 	var center := Vector3(0, 0, -d0 - L * 0.5)
 	_mesh(assets["surface"], materials["water"], root, center, Vector3.ZERO, false)
-	# Ligne d'écume au creux : repère visuel du bas de la face.
-	var trough_x := -10.0
-	_mesh(assets["foam_line"], materials["foam"], root,
-		center + Vector3(trough_x, Wave.height_at(trough_x) + 0.05, 0),
-		Vector3(0, 0, Wave.tilt_at(trough_x)), false)
+	# Ecume le long des deux bords du ruban : le sol est généré par le shader,
+	# les lignes restent au ras de l'eau (y ~ 0).
+	for side in [-1.0, 1.0]:
+		_mesh(assets["foam_edge"], materials["foam"], root,
+			center + Vector3(side * (Wave.PLAY_X_MAX - 0.35), 0.05, 0),
+			Vector3.ZERO, false)
 	_add_floor_range(d0, d0 + L)
 
 
-## Face de la vague pour un module : la même courbe que la lèvre du décor,
-## si bien que la surface jouable et le mur se raccordent sans arête.
+## Ruban de jeu : plan horizontal (y = 0 en local), large de PLAY_X, que le
+## shader eau déplace verticalement selon Wave.ground_at(-z monde). Vu de
+## profil par la caméra, il dessine la houle qui roule sous le surfeur.
 func _build_surface_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var xs: Array[float] = [Wave.TRACK_X_MIN]
-	for p in Wave.PROFILE:
-		if p.x > Wave.TRACK_X_MIN + 0.01 and p.x < Wave.TRACK_X_MAX - 0.01:
-			xs.append(p.x)
-	xs.append(Wave.TRACK_X_MAX)
-	var z_steps := 4
-	var span := Wave.TRACK_X_MAX - Wave.TRACK_X_MIN
+	var xs: Array[float] = [
+		Wave.PLAY_X_MIN, -3.5, -1.2, 1.2, 3.5, Wave.PLAY_X_MAX]
+	var z_steps := 8
+	var span := Wave.PLAY_X_MAX - Wave.PLAY_X_MIN
 	for iz in z_steps:
 		var z0 := L * 0.5 - float(iz) * L / float(z_steps)
 		var z1 := z0 - L / float(z_steps)
@@ -463,13 +467,13 @@ func _build_surface_mesh() -> ArrayMesh:
 		for i in xs.size() - 1:
 			var x0: float = xs[i]
 			var x1: float = xs[i + 1]
-			var u0 := (x0 - Wave.TRACK_X_MIN) / span
-			var u1 := (x1 - Wave.TRACK_X_MIN) / span
+			var u0 := (x0 - Wave.PLAY_X_MIN) / span
+			var u1 := (x1 - Wave.PLAY_X_MIN) / span
 			_add_face_quad(st,
-				Vector3(x0, Wave.height_at(x0), z0),
-				Vector3(x1, Wave.height_at(x1), z0),
-				Vector3(x0, Wave.height_at(x0), z1),
-				Vector3(x1, Wave.height_at(x1), z1),
+				Vector3(x0, 0.0, z0),
+				Vector3(x1, 0.0, z0),
+				Vector3(x0, 0.0, z1),
+				Vector3(x1, 0.0, z1),
 				Vector2(u0, v0), Vector2(u1, v0),
 				Vector2(u0, v1), Vector2(u1, v1))
 	st.generate_normals()
@@ -504,20 +508,22 @@ func _add_floor_range(start_d: float, end_d: float) -> void:
 
 func _build_reef(root: Node3D, d0: float) -> void:
 	var center := Vector3(0, 0, -d0 - L * 0.5)
+	# Le récif est sous la houle : creux profond pour que le sol qui ondule
+	# passe toujours au-dessus quand il n'y a pas de planche.
 	_mesh(assets["reef_shelf"], materials["reef"], root,
-		center + Vector3(0, -1.05, 0), Vector3.ZERO, false)
+		center + Vector3(0, -2.45, 0), Vector3.ZERO, false)
 	for i in 4:
 		var x := rng.randf_range(-HALF_W + 1.2, HALF_W - 1.2)
 		var z := -d0 - rng.randf_range(0.5, L - 0.5)
 		var scale := rng.randf_range(0.7, 1.5)
 		_mesh(assets["rock"], materials["rock_wet"], root,
-			Vector3(x, -0.85, z),
+			Vector3(x, -2.0, z),
 			Vector3(rng.randf_range(-0.12, 0.12), rng.randf() * TAU, rng.randf_range(-0.18, 0.18)),
 			false, Vector3(scale, scale * 0.7, scale))
 
 
 func _spawn_gap_lip(root: Node3D, at_d: float) -> void:
-	var pos := Vector3(0, 0.09, -at_d)
+	var pos := Vector3(0, Wave.ground_at(at_d) + 0.06, -at_d)
 	_mesh(assets["foam_cross"], materials["foam_cross"], root, pos, Vector3.ZERO, false)
 	_halo(root, pos + Vector3(-4.6, 0.35, 0), 2.2, Palette.FOAM, 0.28)
 	_halo(root, pos + Vector3(4.6, 0.35, 0), 2.2, Palette.FOAM, 0.28)
@@ -617,7 +623,7 @@ func _maybe_pickup(d0: float) -> void:
 
 func _spawn_pickup(type: String, x: float, d: float) -> void:
 	var node := Node3D.new()
-	var base := Wave.height_at(x)
+	var base := Wave.ground_at(d)
 	var rel_y := rng.randf_range(0.95, 1.65)
 	node.position = Vector3(x, base + rel_y, -d)
 	add_child(node)
@@ -674,7 +680,7 @@ func _spawn_coin_arc(x: float, start_d: float, span: float, count: int, apex: fl
 
 func _spawn_coin(x: float, y: float, d: float) -> void:
 	var node := Node3D.new()
-	var base := Wave.height_at(x)
+	var base := Wave.ground_at(d)
 	node.position = Vector3(x, base + y, -d)
 	add_child(node)
 	var shell := _mesh(assets["shell"], materials["shell"], node, Vector3.ZERO,
@@ -697,7 +703,9 @@ func _spawn_coin(x: float, y: float, d: float) -> void:
 func _spawn_obstacle(type: String, lane: int, d: float) -> void:
 	var node := Node3D.new()
 	var lane_x: float = LANES[lane]
-	var base := Wave.height_at(lane_x)
+	# Le sol est la houle : l'obstacle repose sur la hauteur réelle à sa
+	# distance, et ses bornes de collision sont absolues (monde).
+	var base := Wave.ground_at(d)
 	node.position = Vector3(lane_x, base, -d)
 	add_child(node)
 	var data := {
@@ -712,8 +720,8 @@ func _spawn_obstacle(type: String, lane: int, d: float) -> void:
 		"phase": rng.randf() * TAU,
 		"half_w": 0.6,
 		"half_z": 0.5,
-		"y_min": 0.0,
-		"y_max": 1.45,
+		"y_min": base + 0.0,
+		"y_max": base + 1.45,
 	}
 
 	match type:
@@ -735,7 +743,7 @@ func _spawn_obstacle(type: String, lane: int, d: float) -> void:
 			_halo(node, Vector3(0, 0.75, 0), 2.6, Palette.CYAN, 0.22)
 			data["half_w"] = 0.64
 			data["half_z"] = 0.52
-			data["y_max"] = 1.45
+			data["y_max"] = base + 1.45
 		"gate":
 			for side in [-1.0, 1.0]:
 				_mesh(assets["gate_post"], materials["wood"], node,
@@ -751,8 +759,8 @@ func _spawn_obstacle(type: String, lane: int, d: float) -> void:
 			_halo(node, Vector3(0, 1.6, 0), 2.8, Palette.CYAN, 0.3)
 			data["half_w"] = 1.02
 			data["half_z"] = 0.36
-			data["y_min"] = 1.05
-			data["y_max"] = 2.5
+			data["y_min"] = base + 1.05
+			data["y_max"] = base + 2.5
 		"pillar":
 			_mesh(assets["piling"], materials["wood"], node, Vector3(0, 2.3, 0))
 			for height in [0.8, 1.8, 3.2]:
@@ -766,22 +774,23 @@ func _spawn_obstacle(type: String, lane: int, d: float) -> void:
 			_halo(node, Vector3(0, 4.4, 0), 2.0, Palette.GOLD, 0.35)
 			data["half_w"] = 0.52
 			data["half_z"] = 0.46
-			data["y_max"] = 4.4
+			data["y_max"] = base + 4.4
 		"drone":
+			# Méduse haute : piège à saut. Rester au sol (ou glisser) passe dessous.
 			var bell := _mesh(assets["jelly"], materials["jelly"], node,
-				Vector3(0, 1.05, 0), Vector3.ZERO, false, Vector3(1.0, 0.7, 1.0))
+				Vector3(0, 2.15, 0), Vector3.ZERO, false, Vector3(1.0, 0.7, 1.0))
 			bell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			for i in 6:
 				var angle := TAU * float(i) / 6.0
 				var tentacle := _mesh(assets["jelly_tentacle"], materials["jelly_glow"], node,
-					Vector3(cos(angle) * 0.2, 0.62, sin(angle) * 0.2),
+					Vector3(cos(angle) * 0.2, 1.72, sin(angle) * 0.2),
 					Vector3(cos(angle) * 0.18, 0, sin(angle) * 0.18), false)
 				tentacle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			_halo(node, Vector3(0, 1.05, 0), 2.2, Palette.MINT, 0.32)
+			_halo(node, Vector3(0, 2.15, 0), 2.2, Palette.MINT, 0.32)
 			data["half_w"] = 0.58
 			data["half_z"] = 0.46
-			data["y_min"] = 0.5
-			data["y_max"] = 1.6
+			data["y_min"] = base + 1.7
+			data["y_max"] = base + 2.7
 		"tube":
 			var tube_scale := clampf(1.0 + d * 0.018 / 13.0, 0.85, 1.35)
 			var tube_radius := 0.45 * tube_scale
@@ -810,8 +819,8 @@ func _spawn_obstacle(type: String, lane: int, d: float) -> void:
 			_halo(node, arc_mid + Vector3(0, 0.85 * tube_scale, 0), 1.7 * tube_scale, Palette.CYAN, 0.35)
 			data["half_w"] = 1.0 * tube_scale
 			data["half_z"] = 2.1 * tube_scale
-			data["y_min"] = 0.65 * tube_scale
-			data["y_max"] = 2.2 * tube_scale
+			data["y_min"] = base + 0.65 * tube_scale
+			data["y_max"] = base + 2.2 * tube_scale
 
 	obstacles.append(data)
 
@@ -842,7 +851,7 @@ func _maybe_decor(root: Node3D, index: int, d0: float) -> void:
 
 	if index % 7 == 2:
 		var buoy := Node3D.new()
-		var at := Vector3(-6.0, Wave.height_at(-6.0) + 0.3, -d0 - rng.randf_range(1.0, 4.0))
+		var at := Vector3(-6.0, Wave.ground_at(d0 + 2.0) + 0.3, -d0 - rng.randf_range(1.0, 4.0))
 		buoy.position = at
 		add_child(buoy)
 		_mesh(assets["buoy"], materials["buoy"], buoy, Vector3.ZERO, Vector3.ZERO, false)

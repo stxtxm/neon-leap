@@ -30,11 +30,26 @@ float hash12(vec2 p) {
 	return fract((p3.x + p3.y) * p3.z);
 }
 
+// Houle de surf le long de la course : STRICTEMENT identique à
+// Wave.ground_at() dans scripts/wave.gd — le CPU et le GPU doivent placer
+// le sol au même endroit. d = distance parcourue = -z monde.
+float ground_wave(float d) {
+	return 1.15 * sin(d * 0.045)
+		+ 0.60 * sin(d * 0.11 + 1.3)
+		+ 0.35 * sin(d * 0.21 + 4.0);
+}
+
 void vertex() {
-	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float wave = 0.0;
+	if (!flat_mode) {
+		wave = ground_wave(-wpos.z);
+		VERTEX.y += wave;
+	}
+	v_world = wpos + vec3(0.0, wave, 0.0);
 	v_normal_world = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	// Petite houle : la surface respire sans décrocher le surfeur.
-	float swell = sin(v_world.z * 0.42 - TIME * 0.85 + v_world.x * 0.2);
+	float swell = sin(wpos.z * 0.42 - TIME * 0.85 + wpos.x * 0.2);
 	VERTEX.y += swell * 0.045;
 }
 

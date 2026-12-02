@@ -15,16 +15,15 @@ const Wave = preload("res://scripts/wave.gd")
 
 enum State { TITLE, PLAYING, PAUSED, DEAD }
 
-# Caméra poursuite type YourRiding : derrière l'épaule côté large, la lèvre
-# monte à droite de l'écran et le soleil resta devant. Le steering (runner.x)
-# déplace le surfeur sur la face, vers la lèvre ou vers le creux.
-const CAM_SIDE := 2.1
-const CAM_HEIGHT := 2.15
-const CAM_DIST := 6.0
-const LOOK_SIDE := 1.0
-const LOOK_HEIGHT := -0.7
+# Caméra de profil type Jetpack Joyride : sur le côté +x de la vague, le
+# surfeur avance vers la droite de l'écran (direction -z), la houle roule
+# dessous et la lèvre déroule en arrière-plan. runner.x = profondeur (axe x),
+# utilisée pour les lignes de pièces et les esquives latérales d'obstacles.
+const CAM_X := 15.5
+const CAM_BACK := 4.0
+const CAM_UP := 3.1
 const LOOK_AHEAD := 8.0
-const BASE_FOV := 60.0
+const BASE_FOV := 58.0
 
 const BASE_SPEED := 14.0
 const MAX_SPEED := 34.0
@@ -178,13 +177,13 @@ func _build_camera() -> void:
 	camera.current = true
 
 	camera_rig.position = Vector3(
-		runner.position.x - CAM_SIDE,
-		runner.position.y + CAM_HEIGHT,
-		runner.position.z + CAM_DIST)
+		CAM_X,
+		runner.position.y + CAM_UP,
+		runner.position.z + CAM_BACK)
 	camera_rig.look_at(
 		Vector3(
-			runner.position.x + LOOK_SIDE,
-			runner.position.y + LOOK_HEIGHT,
+			runner.position.x * 0.3,
+			runner.position.y + 0.7,
 			runner.position.z - LOOK_AHEAD),
 		Vector3.UP)
 
@@ -218,11 +217,10 @@ func _process(delta: float) -> void:
 func _process_playing(delta: float) -> void:
 	var target_speed := minf(MAX_SPEED, BASE_SPEED + distance * SPEED_PER_METER)
 
-	# Physique de face : descendre la pente vers le creux relance la planche et
-	# remonter la lèvre coûte le bonus. Un carve rectiligne ne charge rien.
-	var descent := clampf(-Wave.slope_at(runner.x) * runner.steer_velocity, 0.0, 5.0)
-	trim = lerpf(trim, descent, minf(1.0, delta * 3.5))
-	var trim_boost := 1.0 + trim * TRIM_GAIN
+	# Le trim de face n'a plus de sens en profil : la vitesse vient de la
+	# distance, des bonus et du Flow. On garde la variable pour le HUD/save.
+	trim = lerpf(trim, 0.0, minf(1.0, delta * 3.5))
+	var trim_boost := 1.0
 
 	var speed_mult := 1.0
 	if rush_time > 0.0:
@@ -308,23 +306,23 @@ func _update_camera(delta: float) -> void:
 	var focus: Vector3 = runner.position
 	var speed_fx := _speed_intensity()
 	var cam_pos := Vector3(
-		focus.x - CAM_SIDE - speed_fx * 0.5,
-		focus.y + CAM_HEIGHT,
-		focus.z + CAM_DIST + speed_fx * 0.8,
+		CAM_X + speed_fx * 1.4,
+		focus.y + CAM_UP + speed_fx * 0.3,
+		focus.z + CAM_BACK + speed_fx * 0.5,
 	)
 	var look := Vector3(
-		focus.x + LOOK_SIDE,
-		focus.y + LOOK_HEIGHT,
+		focus.x * 0.3,
+		focus.y + 0.7,
 		focus.z - LOOK_AHEAD,
 	)
 	if state == State.TITLE:
-		# Présentation trois-quarts : surfeur, face de vague et couchant.
+		# Présentation : léger travelling latéral, surfeur et houle en reflet.
 		cam_pos = Vector3(
-			focus.x - 4.8 + sin(elapsed * 0.22) * 1.0,
-			focus.y + 3.2 + sin(elapsed * 0.37) * 0.3,
-			focus.z + 6.6 + cos(elapsed * 0.18) * 0.8,
+			CAM_X + 1.6 + sin(elapsed * 0.22) * 0.9,
+			focus.y + 3.8 + sin(elapsed * 0.37) * 0.3,
+			focus.z + 7.6 + cos(elapsed * 0.18) * 0.7,
 		)
-		look = Vector3(focus.x + 1.4, focus.y + 1.0, focus.z - 9.0)
+		look = Vector3(focus.x * 0.3, focus.y + 1.3, focus.z - 9.0)
 	elif state == State.PLAYING:
 		cam_pos.y += sin(elapsed * 1.15) * 0.04 + speed_fx * 0.05
 
@@ -535,9 +533,12 @@ func _on_update_failed(message: String) -> void:
 
 
 func _check_coins(step: float) -> void:
-	var top: float = runner.y + (0.6 if runner.sliding else 1.28)
 	var magnet := magnet_time > 0.0
 	var reach := maxf(0.9, step + 0.4) * (1.7 if magnet else 1.0)
+	# Hauteurs absolues : le sol ondule, chaque pièce est à sa propre houle.
+	var ground := Wave.ground_at(distance)
+	var runner_bottom: float = ground + float(runner.y)
+	var runner_top: float = runner_bottom + (0.6 if runner.sliding else 1.28)
 
 	for coin in track.coins:
 		if bool(coin["taken"]):
@@ -547,8 +548,8 @@ func _check_coins(step: float) -> void:
 			continue
 		if absf(float(coin["x"]) - runner.x) > (1.35 if magnet else 0.82):
 			continue
-		var coin_y := float(coin["rel_y"])
-		if coin_y < runner.y - 0.25 or coin_y > top + 0.35:
+		var coin_y := Wave.ground_at(d) + float(coin["rel_y"])
+		if coin_y < runner_bottom - 0.25 or coin_y > runner_top + 0.35:
 			continue
 
 		coin["taken"] = true

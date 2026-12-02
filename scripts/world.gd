@@ -151,6 +151,9 @@ func _build_ocean() -> void:
 func _build_wave() -> void:
 	wall_root = Node3D.new()
 	wall_root.name = "Wave"
+	# Caméra de profil côté +x : la lèvre est reculée à l'arrière de la vague
+	# (x négatif) pour former le rideau de fond qui déroule au-dessus du jeu.
+	wall_root.position.x = -10.0
 	add_child(wall_root)
 
 	wall_material = ShaderMaterial.new()
@@ -421,7 +424,7 @@ func _build_particles() -> void:
 	mist.mesh = mist_quad
 	mist.material_override = mist_material
 	mist.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mist.position = Vector3(2.6, 1.6, -20)
+	mist.position = Vector3(-4.0, 1.6, -20)
 	add_child(mist)
 
 	var spray_quad := QuadMesh.new()
@@ -448,7 +451,7 @@ func _build_particles() -> void:
 	crest_spray.mesh = spray_quad
 	crest_spray.material_override = crest_material_particles
 	crest_spray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	crest_spray.position = Vector3(2.6, 6.1, -16)
+	crest_spray.position = Vector3(-4.0, 6.1, -16)
 	add_child(crest_spray)
 
 

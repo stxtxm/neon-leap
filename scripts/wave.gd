@@ -1,10 +1,13 @@
 extends RefCounted
-## Profil de la vague, partagé par la face jouable (track.gd) et la lèvre qui se
-## referme derrière (world.gd). Une seule courbe évite la couture entre les deux
-## surfaces et donne une pente réelle au carving.
+## Profil de la vague, partagé par le décor (world.gd) et le sol jouable.
 ##
-## (x, hauteur) du large vers la lèvre : creux profond à gauche, face qui monte
-## vers la droite, puis lèvre qui retombe vers la caméra.
+## Deux usages distincts :
+## - PROFILE / height_at / slope_at / tilt_at : la face de la vague et sa
+##   lèvre, utilisées par le mur décoratif en arrière-plan.
+## - ground_at / ground_slope_at : le sol roulable sur lequel le surfeur
+##   avance, une houle qui voyage le long de la course. C'est LA fonction de
+##   gameplay, partagée par le CPU (runner, obstacles, pièces) et le shader
+##   de l'eau (déplacement des vertices) — les deux doivent rester identiques.
 
 const PROFILE := [
 	Vector2(-15.0, -2.75),
@@ -29,8 +32,27 @@ const PROFILE := [
 const TRACK_X_MIN := -15.0
 const TRACK_X_MAX := 3.0
 
+## Largeur du ruban de jeu : le surfeur y carve en profondeur (axe x).
+const PLAY_X_MIN := -7.0
+const PLAY_X_MAX := 7.0
 
-## Hauteur de la face à la position latérale `x`.
+
+## Hauteur du sol à la distance `d` (mètres parcourus). Roulis de houle :
+## une longue houle porteuse + deux oscillations plus courtes pour le relief.
+static func ground_at(d: float) -> float:
+	return 1.15 * sin(d * 0.045) \
+		+ 0.60 * sin(d * 0.11 + 1.3) \
+		+ 0.35 * sin(d * 0.21 + 4.0)
+
+
+## Pente du sol (d(ground)/dd) à la distance `d` — aligne la planche.
+static func ground_slope_at(d: float) -> float:
+	return 1.15 * 0.045 * cos(d * 0.045) \
+		+ 0.60 * 0.11 * cos(d * 0.11 + 1.3) \
+		+ 0.35 * 0.21 * cos(d * 0.21 + 4.0)
+
+
+## Hauteur de la face à la position latérale `x` (décor de la lèvre).
 static func height_at(x: float) -> float:
 	var first: Vector2 = PROFILE[0]
 	if x <= first.x:
